@@ -174,12 +174,50 @@ const skillUpgradePayload = z.object({
   upgrade_xp_cost: z.number().int().min(10).max(10000),
   effects: z.array(text(300)).min(1).max(1),
 });
+const branchSkillPayload = z.object({
+  name: text(60),
+  description: text(300),
+  next_action: text(300),
+  parent_skill: optionalText(60),
+  unlock_level: z.number().int().min(2).max(50),
+  unlock_xp: z.number().int().min(100).max(1000000),
+  attribute_value: z.number().int().min(11).max(100),
+  prerequisite_mastery: z.number().int().min(20).max(80),
+  max_level: z.number().int().min(1).max(5),
+  upgrade_xp_cost: z.number().int().min(0).max(10000),
+  effects: z.array(text(300)).max(4),
+}).superRefine((skill, ctx) => {
+  if (skill.effects.length !== skill.max_level - 1 || (skill.max_level > 1 && skill.upgrade_xp_cost < 10)) {
+    ctx.addIssue({ code: "custom", message: "Cada nivel adicional requiere coste y efecto." });
+  }
+});
+const skillBranchPayload = z.object({
+  proposal_type: z.literal("new_branch"),
+  name: text(80),
+  domain: newSkillPayload.shape.domain,
+  description: text(300),
+  parent_skill: text(60),
+  specialization: text(80),
+  skills: z.array(branchSkillPayload).min(2).max(3),
+}).superRefine((branch, ctx) => {
+  const known = new Set([lower(branch.parent_skill)]);
+  for (const [index, skill] of branch.skills.entries()) {
+    const key = lower(skill.name);
+    if (known.has(key)) {
+      ctx.addIssue({ code: "custom", path: ["skills", index, "name"], message: "Nombre de habilidad repetido." });
+    }
+    if (skill.parent_skill && !known.has(lower(skill.parent_skill))) {
+      ctx.addIssue({ code: "custom", path: ["skills", index, "parent_skill"], message: "Cada nodo debe conectar con la raíz o un nodo anterior." });
+    }
+    known.add(key);
+  }
+});
 const recommendationSchema = z.discriminatedUnion("rec_type", [
   z.object({ rec_type: z.literal("mission"), reason, payload: missionSchema }),
   z.object({
     rec_type: z.literal("skill"),
     reason,
-    payload: z.discriminatedUnion("proposal_type", [newSkillPayload, skillUpgradePayload]),
+    payload: z.discriminatedUnion("proposal_type", [newSkillPayload, skillUpgradePayload, skillBranchPayload]),
   }),
   z.object({ rec_type: z.literal("warning"), reason, payload: z.object({ title: text(120), detail: text(600) }) }),
   z.object({ rec_type: z.literal("discovery"), reason, payload: z.object({ name: text(80), description: text(600) }) }),
@@ -297,10 +335,11 @@ Reglas:
 - Responde SOLO con un objeto JSON válido, sin texto fuera del JSON.`;
 
 const REC_FORMAT = `Para cada misión elige un método apropiado: automatic solo si una de las métricas disponibles comprueba realmente el objetivo; ai_evaluated solo si el resultado puede demostrarse con evidencia escrita; self_reported si no hay registro ni evidencia evaluable. Los criterios deben ser explícitos, observables y medibles, no repetir el objetivo en términos vagos.
-Propón como máximo una habilidad por respuesta, solo si cubre una carencia concreta respecto a los objetivos y la rama actual. Las habilidades nuevas deben enlazar una habilidad previa existente y definir nivel/XP/atributo/maestría requeridos, especialización, máximo cinco niveles y un coste/efecto descriptivo por nivel adicional. Las mejoras deben apuntar por nombre a una habilidad existente, abrir solo su siguiente nivel y definir coste y efecto descriptivo. Nunca prometas XP ni alteres el nivel del jugador.
+Propón como máximo una propuesta de habilidad por respuesta, solo si cubre una carencia concreta respecto a los objetivos y el árbol actual. Usa new_skill para un nodo puntual, new_branch para una especialización coherente de dos o tres habilidades relacionadas y upgrade para una mejora. En una rama, enlaza la primera habilidad a una habilidad existente y cada siguiente habilidad a la raíz o a una habilidad anterior de la misma propuesta. Define requisitos para cada nodo, máximo cinco niveles y coste/efecto descriptivo por mejora. Nunca prometas XP ni alteres el nivel del jugador.
 Cada recomendación es uno de:
 {"rec_type":"mission","reason":"por qué ahora","payload":{"name","description","quest_type":"daily|weekly|side|exploration|recovery|boss","difficulty":"E|D|C|B|A|S","category","duration_minutes":número,"objectives":["objetivo medible"],"verification_method":"automatic|ai_evaluated|self_reported","success_criteria":["criterio explícito, observable y medible"],"evidence_required":"qué evidencia entregar (obligatorio para ai_evaluated)","metric":"sets_today|workouts_week|learning_minutes_today (solo automatic)","target":número (solo automatic),"skill":"nombre exacto de una habilidad existente (opcional)"}}
 {"rec_type":"skill","reason","payload":{"proposal_type":"new_skill","name","domain":"uno de los dominios existentes","description","next_action","parent_skill":"nombre exacto de una habilidad existente","unlock_level":2,"unlock_xp":100,"attribute_value":11,"prerequisite_mastery":40,"specialization":"rama concreta","max_level":1,"upgrade_xp_cost":0,"effects":[]}}
+{"rec_type":"skill","reason","payload":{"proposal_type":"new_branch","name":"nombre de especialización","domain":"uno de los siete dominios","description","parent_skill":"habilidad existente de anclaje","specialization":"rama concreta","skills":[{"name","description","next_action","parent_skill":"anclaje o habilidad anterior del paquete","unlock_level":2,"unlock_xp":100,"attribute_value":11,"prerequisite_mastery":40,"max_level":1,"upgrade_xp_cost":0,"effects":[]},{"name","description","next_action","parent_skill":"habilidad anterior del paquete","unlock_level":4,"unlock_xp":400,"attribute_value":15,"prerequisite_mastery":40,"max_level":1,"upgrade_xp_cost":0,"effects":[]}]}}
 {"rec_type":"skill","reason","payload":{"proposal_type":"upgrade","name":"título de la mejora","domain":"dominio de la habilidad","description","next_action","target_skill":"nombre exacto de una habilidad existente","upgrade_xp_cost":100,"effects":["efecto descriptivo del siguiente nivel"]}}
 {"rec_type":"warning","reason","payload":{"title","detail"}}
 {"rec_type":"discovery","reason","payload":{"name","description"}}`;
@@ -395,9 +434,18 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
   const pendingSkillPayloads = player.pending
     .filter((r) => r["rec_type"] === "skill")
     .map((r) => r["payload"] as Row | null);
-  const pendingSkillNames = pendingSkillPayloads
-    .filter((payload) => payload?.["proposal_type"] !== "upgrade")
-    .map((payload) => payload?.["name"]);
+  const pendingSkillNames = pendingSkillPayloads.flatMap((payload) => {
+    if (payload?.["proposal_type"] === "upgrade") return [];
+    if (payload?.["proposal_type"] === "new_branch" && Array.isArray(payload["skills"])) {
+      return payload["skills"].flatMap((skill) =>
+        skill && typeof skill === "object" && !Array.isArray(skill) && typeof skill["name"] === "string"
+          ? [skill["name"]]
+          : [],
+      );
+    }
+    return typeof payload?.["name"] === "string" ? [payload["name"]] : [];
+  });
+  const pendingSkillNodeCount = pendingSkillNames.length;
   const pendingUpgradeTargets = pendingSkillPayloads
     .map((payload) => payload?.["target_skill"])
     .filter((name): name is string => typeof name === "string");
@@ -416,15 +464,24 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
     if (rec.rec_type === "skill") {
       if (skillProposals >= 1) continue;
       if (rec.payload.proposal_type === "new_skill") {
-        if (player.skills.length + pendingSkillNames.length >= 40) continue;
+        if (player.skills.length + pendingSkillNodeCount >= 40) continue;
         if (existingSkillNames.some((name) => similarSkillName(name, rec.payload.name))) continue;
         if (rec.payload.parent_skill && !player.skills.some((skill) => lower(skill["name"]) === lower(rec.payload.parent_skill))) continue;
+      } else if (rec.payload.proposal_type === "new_branch") {
+        if (player.skills.length + pendingSkillNodeCount + rec.payload.skills.length > 40) continue;
+        if (!player.skills.some((skill) => lower(skill["name"]) === lower(rec.payload.parent_skill))) continue;
+        if ([...player.skills.map((skill) => skill["specialization"] ?? skill["domain"]), ...pendingSkillPayloads.map((payload) => payload?.["name"])]
+          .some((name) => similarSkillName(name, rec.payload.name))) continue;
+        const branchNames = rec.payload.skills.map((skill) => skill.name);
+        if (branchNames.some((name, index) => branchNames.slice(0, index).some((earlier) => similarSkillName(earlier, name)))) continue;
+        if (branchNames.some((name) => existingSkillNames.some((existing) => similarSkillName(existing, name)))) continue;
       } else {
         if (!player.skills.some((skill) => lower(skill["name"]) === lower(rec.payload.target_skill))) continue;
         if (pendingUpgradeTargets.some((name) => lower(name) === lower(rec.payload.target_skill))) continue;
       }
       skillProposals += 1;
       if (rec.payload.proposal_type === "new_skill") existingSkillNames.push(rec.payload.name);
+      if (rec.payload.proposal_type === "new_branch") existingSkillNames.push(...rec.payload.skills.map((skill) => skill.name));
     }
     if (rec.rec_type !== "warning") {
       const name = lower(rec.payload.name);
@@ -661,7 +718,9 @@ async function submitAndEvaluateMissionEvidenceLocked(
     if (currentEvidenceError || !currentEvidence || currentEvidence.status !== "pending" || currentEvidence.content !== evidence.content) {
       throw new GameMasterError("La evidencia cambió durante la evaluación. Vuelve a enviarla.");
     }
-    const passed = evaluation.passed && evaluation.score >= 70;
+    const passed = evaluation.passed
+      && evaluation.score >= 70
+      && evaluation.criteria_results.every((criterion) => criterion.met);
     const { data: progress, error: recordError } = await supabaseAdmin.rpc("record_mission_evaluation", {
       p_evidence_id: evidenceId,
       p_user: userId,

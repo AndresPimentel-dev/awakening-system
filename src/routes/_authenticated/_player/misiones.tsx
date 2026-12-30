@@ -81,6 +81,9 @@ function QuestsPage() {
       .map((c) => c.quest_id),
   );
   const quests = data.quests.filter((q) => q.quest_type === type);
+  const completedCount = quests.filter((quest) => done.has(quest.id)).length;
+  const activeCount = quests.filter((quest) => quest.active).length;
+  const waitingCount = Math.max(0, activeCount - completedCount);
   const verificationLabels = {
     automatic: "Verificación automática",
     ai_evaluated: "Evaluación de evidencia por IA",
@@ -91,7 +94,7 @@ function QuestsPage() {
     <>
       <PageHeader
         title="Misiones"
-        subtitle="Cada misión completada suma XP a tu nivel."
+        subtitle="Órdenes, expediciones y pruebas para avanzar tu personaje."
         right={
           <button className="btn-primary px-4 py-2.5" onClick={() => setCreating(true)}>
             <Plus size={16} /> Nueva misión
@@ -99,17 +102,29 @@ function QuestsPage() {
         }
       />
 
-      <nav aria-label="Tipo de misión" className="flex flex-wrap gap-2 mb-5">
+      <section className="mb-5 grid gap-4 rounded-xl border border-amber-200/15 bg-[linear-gradient(120deg,rgba(174,147,77,.1),rgba(10,17,13,.5)_48%)] p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
+        <div>
+          <p className="hud-label text-amber-200/70">Registro de campaña</p>
+          <p className="mt-1 font-display text-lg font-semibold text-slate-100">{QUEST_TYPE_META[type]?.label ?? "Misiones"}</p>
+        </div>
+        <dl className="grid grid-cols-3 divide-x divide-amber-100/10 text-center sm:min-w-[330px]">
+          <div className="px-3"><dt className="hud-label">En curso</dt><dd className="mt-1 font-mono text-lg text-emerald-200">{waitingCount}</dd></div>
+          <div className="px-3"><dt className="hud-label">Completadas</dt><dd className="mt-1 font-mono text-lg text-amber-100">{completedCount}</dd></div>
+          <div className="px-3"><dt className="hud-label">Total</dt><dd className="mt-1 font-mono text-lg text-slate-100">{quests.length}</dd></div>
+        </dl>
+      </section>
+
+      <nav aria-label="Tipo de misión" className="mb-5 flex gap-1 overflow-x-auto border-b border-amber-100/15 pb-1">
         {TYPE_OPTIONS.map((option) => (
           <Link
             key={option.value}
             from={Route.fullPath}
             search={{ tipo: option.value }}
             aria-current={option.value === type ? "true" : undefined}
-            className={`rounded-lg border px-3 py-2 font-display text-sm font-semibold transition-colors ${
+            className={`shrink-0 border-b-2 px-3 py-2.5 font-display text-sm font-semibold transition-colors ${
               option.value === type
-                ? "border-cyan-400/50 bg-cyan-400/10 text-cyan-200"
-                : "border-slate-600/40 text-slate-400 hover:text-slate-200"
+                ? "border-amber-200 text-amber-100"
+                : "border-transparent text-slate-500 hover:text-slate-200"
             }`}
           >
             {option.label}
@@ -126,20 +141,33 @@ function QuestsPage() {
         />
       ) : (
         <div className="grid md:grid-cols-2 gap-4">
-          {quests.map((quest) => {
+          {quests.map((quest, index) => {
             const isDone = done.has(quest.id);
+            const railTone = isDone
+              ? "bg-emerald-300"
+              : quest.verification_method === "ai_evaluated"
+                ? "bg-amber-200"
+                : quest.verification_method === "automatic"
+                  ? "bg-teal-300"
+                  : "bg-slate-600";
             const criteria = quest.success_criteria.length > 0
               ? quest.success_criteria
               : quest.objectives.map((objective) => objective.label);
             return (
               <Panel
                 key={quest.id}
-                className={`p-5 flex flex-col gap-3 ${quest.active ? "" : "opacity-60"}`}
+                className={`overflow-hidden rounded-xl p-0 transition-all duration-200 hover:border-amber-100/25 ${quest.active ? "" : "opacity-55"}`}
               >
+                <div className="flex min-h-full">
+                <span aria-hidden className={`w-1 shrink-0 ${railTone}`} />
+                <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="mt-0.5 font-mono text-[10px] text-slate-600">{String(index + 1).padStart(2, "0")}</span>
                   <h2 className="min-w-0 font-display text-lg font-semibold text-slate-100">
                     {quest.name}
                   </h2>
+                  </div>
                   <span
                     className={`shrink-0 rounded border px-2 font-display font-bold ${DIFFICULTY_META[quest.difficulty] ?? ""}`}
                     title={`Dificultad ${quest.difficulty}`}
@@ -148,7 +176,7 @@ function QuestsPage() {
                   </span>
                 </div>
                 {quest.description && <p className="text-sm text-slate-400">{quest.description}</p>}
-                <p className="text-xs text-cyan-200">{verificationLabels[quest.verification_method]}</p>
+                <p className={quest.verification_method === "ai_evaluated" ? "text-xs text-amber-200" : "text-xs text-emerald-200"}>{verificationLabels[quest.verification_method]}</p>
                 {criteria.length > 0 && (
                   <div className="space-y-1 text-xs text-slate-400">
                     <p className="hud-label">Criterios de éxito</p>
@@ -161,7 +189,7 @@ function QuestsPage() {
                   ))}
                 </ul>
                 {quest.requirement?.metric && !isDone && (
-                  <p className="text-xs text-cyan-200">
+                  <p className="text-xs text-emerald-200">
                     El Sistema lo verifica: {data.state.metrics[quest.requirement.metric] ?? 0} de{" "}
                     {quest.requirement.target} {REQUIREMENT_META[quest.requirement.metric]?.label}
                   </p>
@@ -169,7 +197,7 @@ function QuestsPage() {
                 {verification.evaluations.find((evaluation) => evaluation.quest_id === quest.id) && (() => {
                   const evaluation = verification.evaluations.find((item) => item.quest_id === quest.id)!;
                   return (
-                    <div className="space-y-2 border-l-2 border-cyan-400/30 pl-3 text-xs text-slate-300">
+                    <div className="space-y-2 border-l-2 border-amber-200/30 pl-3 text-xs text-slate-300">
                       <p className={evaluation.passed ? "text-emerald-300" : "text-amber-200"}>
                         Intento evaluado · {evaluation.score}/100 · {evaluation.passed ? "Aprobado" : "Necesita mejoras"}
                       </p>
@@ -184,13 +212,13 @@ function QuestsPage() {
                   );
                 })()}
                 <div className="mt-auto flex items-center justify-between gap-3 pt-2">
-                  <span className="font-mono text-xs text-cyan-300">
+                  <span className="font-mono text-xs text-amber-200">
                     +{quest.xp_reward} XP
                     {quest.duration_minutes > 0 && ` · ${quest.duration_minutes} min`}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
-                      className="p-2 text-slate-400 hover:text-cyan-200"
+                      className="p-2 text-slate-400 hover:text-emerald-200"
                       aria-label={`${quest.active ? "Pausar" : "Reanudar"} ${quest.name}`}
                       disabled={change.isPending}
                       onClick={() => change.mutate({ quest, action: "toggle" })}
@@ -233,6 +261,8 @@ function QuestsPage() {
                       <StatusPill tone="slate">En pausa</StatusPill>
                     )}
                   </div>
+                </div>
+                </div>
                 </div>
               </Panel>
             );
@@ -368,7 +398,7 @@ function EvidenceSubmissionForm({
       {mutation.isError && <ErrorText>No se pudo enviar la evidencia. Inténtalo de nuevo.</ErrorText>}
       {mutation.data && !mutation.data.ok && <ErrorText>{mutation.data.error}</ErrorText>}
       {displayed && (
-        <div className="space-y-2 border-t border-cyan-400/20 pt-4 text-sm">
+        <div className="space-y-2 border-t border-amber-100/20 pt-4 text-sm">
           <p className={displayed.passed ? "text-emerald-300" : "text-amber-200"}>
             {displayed.passed ? "Misión aprobada" : "La evidencia necesita mejoras"} · {displayed.score}/100
           </p>
@@ -380,7 +410,7 @@ function EvidenceSubmissionForm({
           ))}
           {displayed.correct.map((item) => <p key={item} className="text-emerald-200">Acierto: {item}</p>)}
           {displayed.incorrect.map((item) => <p key={item} className="text-rose-200">Por corregir: {item}</p>)}
-          {displayed.improvements.map((item) => <p key={item} className="text-cyan-100">Siguiente paso: {item}</p>)}
+          {displayed.improvements.map((item) => <p key={item} className="text-emerald-100">Siguiente paso: {item}</p>)}
         </div>
       )}
       {!displayed?.passed && (
@@ -524,7 +554,7 @@ function QuestForm({ initialType, onDone }: { initialType: string; onDone: () =>
         onChange={setDifficulty}
         options={Object.keys(DIFFICULTY_META).map((d) => ({ value: d, label: d }))}
       />
-      <p className="self-end pb-2.5 font-mono text-sm text-cyan-300">
+      <p className="self-end pb-2.5 font-mono text-sm text-amber-200">
         Recompensa: +{questReward(type, difficulty)} XP
       </p>
       <Field label="Duración (min)">

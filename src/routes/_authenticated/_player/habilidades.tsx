@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Bot, Plus } from "lucide-react";
+import { Bot, GitBranch, Plus } from "lucide-react";
 import type { Skill } from "@/lib/types";
 import { DOMAIN_META, DOMAINS } from "@/lib/constants";
 import { calculateSkillProgression, type SkillNodeStatus } from "@/lib/skill-progression";
@@ -37,6 +37,51 @@ function SkillsPage() {
     for (const value of progressions.values()) result[value.status] += 1;
     return result;
   }, [progressions]);
+  const branches = useMemo(() => {
+    const specializations = [...new Set(data.skills.map((skill) => skill.specialization ?? skill.domain))]
+      .filter((specialization) => !DOMAINS.includes(specialization as (typeof DOMAINS)[number]))
+      .sort((a, b) => a.localeCompare(b, "es"));
+    return [
+      { id: "all", label: "Constelación", count: data.skills.length, color: "#d8bf79" },
+      ...DOMAINS.map((domain) => ({
+        id: domain,
+        label: domain,
+        count: data.skills.filter((skill) => skill.domain === domain).length,
+        color: DOMAIN_META[domain]?.hex ?? "#5acb99",
+      })),
+      ...specializations.map((specialization) => ({
+        id: specialization,
+        label: specialization,
+        count: data.skills.filter((skill) => (skill.specialization ?? skill.domain) === specialization).length,
+        color: "#d8bf79",
+      })),
+    ];
+  }, [data.skills]);
+  const [focusedBranch, setFocusedBranch] = useState("all");
+  const visibleIds = useMemo(() => {
+    if (focusedBranch === "all") return new Set(data.skills.map((skill) => skill.id));
+    const parents = new Map<string, string[]>();
+    for (const prerequisite of data.prereqs) {
+      const list = parents.get(prerequisite.skill_id) ?? [];
+      list.push(prerequisite.prerequisite_id);
+      parents.set(prerequisite.skill_id, list);
+    }
+    const visible = new Set(
+      data.skills
+        .filter((skill) => skill.domain === focusedBranch || skill.specialization === focusedBranch)
+        .map((skill) => skill.id),
+    );
+    const pending = [...visible];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      for (const parentId of parents.get(current) ?? []) {
+        if (visible.has(parentId)) continue;
+        visible.add(parentId);
+        pending.push(parentId);
+      }
+    }
+    return visible;
+  }, [data.skills, data.prereqs, focusedBranch]);
   const skillXpAvailable = data.totalXp - skillPurchases.reduce((sum, purchase) => sum + purchase.xp_cost, 0);
   const [creating, setCreating] = useState(false);
   const selected = data.skills.find((s) => s.id === id);
@@ -58,12 +103,12 @@ function SkillsPage() {
           </>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-amber-200/15 bg-amber-100/10 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-amber-200/15 bg-amber-100/10 sm:grid-cols-4">
         {([
           ["Disponibles", counts.available, "text-amber-300"],
-          ["Desbloqueadas", counts.unlocked, "text-emerald-300"],
+          ["En desarrollo", counts.unlocked, "text-emerald-300"],
           ["Dominadas", counts.maximized, "text-yellow-200"],
-          ["Bloqueadas", counts.blocked, "text-slate-400"],
+          ["Por descubrir", counts.blocked, "text-slate-400"],
         ] as const).map(([label, count, tone]) => (
           <div key={label} className="bg-void-panel/90 px-4 py-3">
             <p className="hud-label">{label}</p>
@@ -71,26 +116,53 @@ function SkillsPage() {
           </div>
         ))}
       </div>
-      <Panel strong className="h-[62svh] min-h-[420px] overflow-hidden sm:h-[68vh] lg:h-[72vh]">
-        <SkillTree
-          skills={data.skills}
-          prereqs={data.prereqs}
-          progressions={progressions}
-          onSelect={(skillId) => void navigate({ search: { id: skillId } })}
-          onMoved={refresh}
-        />
-      </Panel>
-      <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
-        {DOMAINS.map((domain) => (
-          <li key={domain} className="flex items-center gap-2 text-xs text-slate-400">
-            <span
-              className="size-2.5 rounded-full"
-              style={{ background: DOMAIN_META[domain]?.hex }}
-            />
-            {domain}
-          </li>
-        ))}
-      </ul>
+      <div className="grid gap-4 xl:grid-cols-[250px_minmax(0,1fr)]">
+        <aside className="rounded-xl border border-amber-200/15 bg-void-soft/80 p-3 xl:max-h-[72vh] xl:overflow-y-auto">
+          <div className="mb-3 flex items-center gap-2 px-2 pt-1">
+            <GitBranch size={15} className="text-amber-200" aria-hidden />
+            <div>
+              <p className="font-display text-sm font-semibold text-slate-100">Ramas</p>
+              <p className="font-mono text-[9px] uppercase tracking-wider text-slate-500">Elige una senda</p>
+            </div>
+          </div>
+          <nav aria-label="Ramas de habilidades" className="flex gap-2 overflow-x-auto pb-1 xl:flex-col xl:overflow-visible">
+            {branches.map((branch) => (
+              <button
+                key={branch.id}
+                type="button"
+                aria-pressed={focusedBranch === branch.id}
+                onClick={() => setFocusedBranch(branch.id)}
+                className={`flex min-w-max items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-xs transition-colors xl:w-full ${focusedBranch === branch.id ? "border-amber-200/35 bg-amber-100/10 text-slate-100" : "border-transparent text-slate-400 hover:border-emerald-200/15 hover:bg-emerald-100/5"}`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="size-2 shrink-0 rounded-sm" style={{ background: branch.color }} />
+                  <span className="truncate">{branch.label}</span>
+                </span>
+                <span className="font-mono text-[10px] text-slate-500">{branch.count}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="mt-4 hidden border-t border-amber-100/10 pt-3 xl:block">
+            <p className="hud-label mb-2">Estados del árbol</p>
+            <div className="grid grid-cols-2 gap-2 text-[10px]">
+              <span className="text-slate-400">● Bloqueada</span>
+              <span className="text-amber-200">◆ Disponible</span>
+              <span className="text-emerald-300">● En desarrollo</span>
+              <span className="text-yellow-200">✦ Dominada</span>
+            </div>
+          </div>
+        </aside>
+        <Panel strong className="h-[62svh] min-h-[420px] overflow-hidden sm:h-[68vh] lg:h-[72vh]">
+          <SkillTree
+            skills={data.skills}
+            prereqs={data.prereqs}
+            progressions={progressions}
+            visibleIds={visibleIds}
+            onSelect={(skillId) => void navigate({ search: { id: skillId } })}
+            onMoved={refresh}
+          />
+        </Panel>
+      </div>
 
       <Modal open={selected !== undefined} onClose={close} title={selected?.name ?? "Habilidad"}>
         {selected && (

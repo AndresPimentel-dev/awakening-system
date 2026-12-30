@@ -36,7 +36,9 @@ training, learning sessions, player statistics and a Gemini Game Master.
 	presentation is derived in src/lib/skill-progression.ts from database
 	requirements and unlocked_at.
 - AI skill recommendations are validated in src/lib/game-master.server.ts
-	and incorporated after explicit acceptance through a Supabase RPC.
+	and incorporated after explicit acceptance through a Supabase RPC. Proposals
+	can be single skills, small parent-first specialization branches, or upgrades;
+	PostgreSQL enforces the node cap and persists each accepted branch atomically.
 - Existing skill practice records assessments and practice XP through the
 	log_skill_assessment database function.
 
@@ -49,8 +51,8 @@ training, learning sessions, player statistics and a Gemini Game Master.
 - SUPABASE_SERVICE_ROLE_KEY: server-only privileged Supabase client.
 - GEMINI_API_KEY: server-only Game Master access; GEMINI_MODEL is optional.
 - GAME_MASTER_DAILY_LIMIT: optional daily chat limit, default 80.
-- Mission proposals are limited to 3 per rolling 24-hour window and weekly
-	reports to 1 per rolling 24-hour window by PostgreSQL RPC.
+- Mission proposals are limited to 3 per endpoint-specific 24-hour window and
+	evolution reports to 1; PostgreSQL reserves each request atomically.
 - LOVABLE_CRON_SECRET and LOVABLE_CRON_SECRET_PREVIOUS: optional cron request
 	authentication secrets.
 - LOVABLE_DB_MIGRATION_URL: Drizzle migration connection string.

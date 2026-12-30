@@ -3,7 +3,8 @@ INSERT INTO public.profiles (user_id, display_name) VALUES
   ('10000000-0000-4000-8000-000000000001', 'Mission guard test'),
   ('10000000-0000-4000-8000-000000000002', 'Rate-limit test'),
   ('10000000-0000-4000-8000-000000000003', 'Evaluation test'),
-  ('10000000-0000-4000-8000-000000000004', 'Unlock test');
+  ('10000000-0000-4000-8000-000000000004', 'Unlock test'),
+  ('10000000-0000-4000-8000-000000000007', 'Cycle test');
 INSERT INTO public.player_attributes (user_id) SELECT user_id FROM public.profiles;
 
 -- Direct client inserts cannot opt into AI verification, define trusted criteria, or set XP.
@@ -40,6 +41,30 @@ BEGIN
   IF NOT v_duplicate THEN RAISE EXCEPTION 'Duplicate mission completion was not rejected'; END IF;
 END;
 $$;
+
+SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000007', false);
+SET ROLE authenticated;
+INSERT INTO public.skills (user_id, name, domain, description, is_custom)
+VALUES (auth.uid(), 'Cycle A', 'Carrera e Inteligencia', 'Test node A', true),
+       (auth.uid(), 'Cycle B', 'Carrera e Inteligencia', 'Test node B', true);
+DO $$
+DECLARE v_a uuid; v_b uuid; v_rejected boolean := false;
+BEGIN
+  SELECT id INTO v_a FROM public.skills WHERE user_id = auth.uid() AND name = 'Cycle A';
+  SELECT id INTO v_b FROM public.skills WHERE user_id = auth.uid() AND name = 'Cycle B';
+  INSERT INTO public.skill_prerequisites (user_id, skill_id, prerequisite_id) VALUES (auth.uid(), v_a, v_b);
+  BEGIN
+    INSERT INTO public.skill_prerequisites (user_id, skill_id, prerequisite_id) VALUES (auth.uid(), v_b, v_a);
+  EXCEPTION WHEN OTHERS THEN
+    v_rejected := SQLERRM = 'Los requisitos no pueden formar un ciclo';
+  END;
+  IF NOT v_rejected OR (SELECT count(*) FROM public.skill_prerequisites
+      WHERE user_id = auth.uid() AND skill_id IN (v_a, v_b)) <> 1 THEN
+    RAISE EXCEPTION 'Prerequisite cycle was not rejected';
+  END IF;
+END;
+$$;
+RESET ROLE;
 RESET ROLE;
 DO $$
 BEGIN
@@ -96,6 +121,13 @@ VALUES ('10000000-0000-4000-8000-000000000003', 'AI verified', 'side', 'D', 'gen
 INSERT INTO public.mission_evidence (user_id, quest_id, period_key, attempt, content)
 SELECT user_id, id, 'once', 1, 'Evidence content long enough to pass the submission minimum.'
 FROM public.quests WHERE user_id = '10000000-0000-4000-8000-000000000003' AND name = 'AI verified';
+INSERT INTO public.quests (user_id, name, quest_type, difficulty, category, xp_reward, objectives,
+  accepted_at, source, verification_method, success_criteria, evidence_required)
+VALUES ('10000000-0000-4000-8000-000000000003', 'AI rejected', 'side', 'D', 'general', 50,
+  '[]'::jsonb, now(), 'ai', 'ai_evaluated', '["Provide verifiable evidence"]'::jsonb, 'Evidence text');
+INSERT INTO public.mission_evidence (user_id, quest_id, period_key, attempt, content)
+SELECT user_id, id, 'once', 1, 'Evidence content that does not satisfy the mission criteria.'
+FROM public.quests WHERE user_id = '10000000-0000-4000-8000-000000000003' AND name = 'AI rejected';
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
 SET ROLE authenticated;
 DO $$
@@ -117,7 +149,7 @@ RESET ROLE;
 SET ROLE service_role;
 DO $$
 DECLARE v_user uuid := '10000000-0000-4000-8000-000000000003';
-  v_quest uuid; v_evidence uuid; v_content text; v_duplicate boolean := false;
+  v_quest uuid; v_evidence uuid; v_content text; v_rejected_quest uuid; v_rejected_evidence uuid; v_duplicate boolean := false;
 BEGIN
   SELECT id INTO v_quest FROM public.quests WHERE user_id = v_user AND name = 'AI verified';
   SELECT id, content INTO v_evidence, v_content FROM public.mission_evidence WHERE quest_id = v_quest;
@@ -131,9 +163,18 @@ BEGIN
     v_duplicate := SQLERRM = 'Evidencia ya evaluada';
   END;
   IF NOT v_duplicate THEN RAISE EXCEPTION 'Duplicate AI evaluation was not rejected'; END IF;
+  SELECT id INTO v_rejected_quest FROM public.quests WHERE user_id = v_user AND name = 'AI rejected';
+  SELECT id, content INTO v_rejected_evidence, v_content FROM public.mission_evidence WHERE quest_id = v_rejected_quest;
+  PERFORM public.record_mission_evaluation(v_rejected_evidence, v_user, v_content, false, 35,
+    'Needs improvement', '[{"criterion":"Provide verifiable evidence","met":false,"explanation":"Evidence is insufficient"}]'::jsonb,
+    '[]'::jsonb, '["Evidence missing"]'::jsonb, '["Add detail"]'::jsonb, 'test-model');
   IF (SELECT count(*) FROM public.quest_completions WHERE quest_id = v_quest) <> 1
     OR (SELECT count(*) FROM public.xp_transactions WHERE user_id = v_user AND source = 'mision') <> 1 THEN
     RAISE EXCEPTION 'AI mission completion or XP was duplicated';
+  END IF;
+  IF (SELECT status FROM public.mission_evidence WHERE id = v_rejected_evidence) <> 'failed'
+    OR EXISTS (SELECT 1 FROM public.quest_completions WHERE quest_id = v_rejected_quest) THEN
+    RAISE EXCEPTION 'A rejected AI evaluation completed the mission';
   END IF;
 END;
 $$;
@@ -169,11 +210,13 @@ RESET ROLE;
 -- XP and attribute gains synchronize newly accepted skill prerequisites without a practice-only trigger.
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004', false);
 SET ROLE authenticated;
-UPDATE public.player_attributes SET intellect = 100 WHERE user_id = auth.uid();
+UPDATE public.player_attributes SET intellect = 100, attribute_xp = '{"intellect":100000}'::jsonb
+WHERE user_id = auth.uid();
 DO $$
 BEGIN
-  IF (SELECT intellect FROM public.player_attributes WHERE user_id = auth.uid()) <> 10 THEN
-    RAISE EXCEPTION 'Client modified a progression attribute directly';
+  IF (SELECT intellect FROM public.player_attributes WHERE user_id = auth.uid()) <> 10
+    OR (SELECT attribute_xp FROM public.player_attributes WHERE user_id = auth.uid()) <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'Client modified progression attributes or their XP ledger directly';
   END IF;
 END;
 $$;
@@ -213,6 +256,19 @@ VALUES ('10000000-0000-4000-8000-000000000004', 'skill', 'Test upgrade',
   '{"proposal_type":"upgrade","name":"Unlock parent level 2","domain":"Carrera e Inteligencia","description":"Expand the existing skill","next_action":"Use the new technique","target_skill":"Unlock parent","upgrade_xp_cost":10,"effects":["Unlocks the advanced technique"]}');
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004', false);
 SET ROLE authenticated;
+UPDATE public.ai_recommendations
+SET status = 'aceptado', payload = payload || '{"unlock_level":1,"unlock_xp":0}'::jsonb
+WHERE user_id = auth.uid() AND rec_type = 'skill' AND reason = 'Test upgrade';
+DO $$
+BEGIN
+  IF (SELECT status FROM public.ai_recommendations
+      WHERE user_id = auth.uid() AND reason = 'Test upgrade') <> 'nuevo'
+    OR (SELECT payload ->> 'unlock_level' FROM public.ai_recommendations
+      WHERE user_id = auth.uid() AND reason = 'Test upgrade') IS NOT NULL THEN
+    RAISE EXCEPTION 'Client rewrote an AI recommendation before acceptance';
+  END IF;
+END;
+$$;
 SELECT public.accept_ai_skill_recommendation(id) FROM public.ai_recommendations
 WHERE user_id = auth.uid() AND rec_type = 'skill' AND reason = 'Test upgrade';
 DO $$
@@ -238,6 +294,33 @@ BEGIN
     OR (SELECT sum(amount) FROM public.xp_transactions
       WHERE user_id = '10000000-0000-4000-8000-000000000004') <> 100 THEN
     RAISE EXCEPTION 'Upgrade level, ledger or XP total is inconsistent';
+  END IF;
+END;
+$$;
+
+INSERT INTO public.ai_recommendations (user_id, rec_type, reason, payload)
+VALUES ('10000000-0000-4000-8000-000000000004', 'skill', 'Test branch package',
+  '{"proposal_type":"new_branch","name":"Cloud path","domain":"Carrera e Inteligencia","description":"A cloud specialization","parent_skill":"Unlock parent","specialization":"Cloud Path","skills":[{"name":"Cloud Foundations","description":"Cloud architecture basics","next_action":"Design a small service","parent_skill":"Unlock parent","unlock_level":2,"unlock_xp":100,"attribute_value":11,"prerequisite_mastery":40,"max_level":1,"upgrade_xp_cost":0,"effects":[]},{"name":"Cloud Operations","description":"Operate resilient workloads","next_action":"Deploy and observe a service","parent_skill":"Cloud Foundations","unlock_level":4,"unlock_xp":400,"attribute_value":15,"prerequisite_mastery":40,"max_level":1,"upgrade_xp_cost":0,"effects":[]}]}');
+SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004', false);
+SET ROLE authenticated;
+SELECT public.accept_ai_skill_recommendation(id) FROM public.ai_recommendations
+WHERE user_id = auth.uid() AND rec_type = 'skill' AND reason = 'Test branch package';
+RESET ROLE;
+DO $$
+DECLARE v_root public.skills; v_first public.skills; v_second public.skills;
+BEGIN
+  SELECT * INTO v_root FROM public.skills WHERE user_id = '10000000-0000-4000-8000-000000000004' AND name = 'Unlock parent';
+  SELECT * INTO v_first FROM public.skills WHERE user_id = v_root.user_id AND name = 'Cloud Foundations';
+  SELECT * INTO v_second FROM public.skills WHERE user_id = v_root.user_id AND name = 'Cloud Operations';
+  IF v_first.id IS NULL OR v_second.id IS NULL
+    OR v_first.specialization <> 'Cloud Path' OR v_second.specialization <> 'Cloud Path'
+    OR NOT EXISTS (SELECT 1 FROM public.skill_prerequisites WHERE skill_id = v_first.id AND prerequisite_id = v_root.id)
+    OR NOT EXISTS (SELECT 1 FROM public.skill_prerequisites WHERE skill_id = v_second.id AND prerequisite_id = v_first.id)
+    OR sqrt(power(v_first.position_x - v_root.position_x, 2) + power(v_first.position_y - v_root.position_y, 2)) > 500 THEN
+    RAISE EXCEPTION 'AI branch was not persisted as a connected nearby specialization';
+  END IF;
+  IF v_first.unlocked_at IS NOT NULL OR v_second.unlocked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'AI branch bypassed its persisted unlock requirements';
   END IF;
 END;
 $$;

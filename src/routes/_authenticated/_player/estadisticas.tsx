@@ -39,19 +39,22 @@ function StatsPage() {
 
   return (
     <>
-      <PageHeader title="Estadísticas" subtitle="La medida real de tu evolución." />
-      <div className="space-y-5">
-        <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <PageHeader title="Estadísticas" subtitle="La huella de XP y maestría de tu campaña." />
+      <div className="space-y-7">
+        <dl className="grid grid-cols-2 divide-x divide-y divide-amber-100/10 border-y border-amber-100/10 sm:grid-cols-4 sm:divide-y-0">
           {totals.map((t) => (
-            <Panel key={t.label} className="p-4">
+            <div key={t.label} className="px-4 py-4 sm:px-5">
               <dt className="hud-label">{t.label}</dt>
-              <dd className="font-display text-3xl font-bold text-slate-100 mt-1">{t.value}</dd>
-            </Panel>
+              <dd className="mt-1 font-display text-3xl font-bold text-amber-100">{t.value}</dd>
+            </div>
           ))}
         </dl>
-        <Panel className="p-5">
-          <SectionTitle>XP de los últimos {DAYS} días</SectionTitle>
-          <ul className="flex h-44 items-end gap-1.5">
+        <section className="rounded-2xl border border-amber-100/15 bg-[linear-gradient(150deg,rgba(22,34,26,.82),rgba(8,14,11,.9))] p-5 sm:p-7">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div><p className="hud-label text-emerald-200/70">Ritmo de avance</p><h2 className="font-display text-xl font-semibold text-slate-100">XP · últimos {DAYS} días</h2></div>
+            <p className="font-mono text-xs text-amber-100">{days.reduce((sum, day) => sum + day.xp, 0).toLocaleString("es")} XP registrados</p>
+          </div>
+          <ul className="flex h-48 items-end gap-1 border-b border-amber-100/10 sm:gap-2">
             {days.map((d) => (
               <li
                 key={d.label}
@@ -59,10 +62,10 @@ function StatsPage() {
                 title={`${d.label}: ${d.xp} XP`}
                 className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1 text-center"
               >
-                {d.xp > 0 && <span className="font-mono text-[10px] text-cyan-200">{d.xp}</span>}
+                {d.xp > 0 && <span className="font-mono text-[10px] text-amber-100">{d.xp}</span>}
                 <span
-                  className="rounded-t bg-cyan-400/70"
-                  style={{ height: `${Math.max(2, (d.xp / maxXp) * 80)}%` }}
+                  className="min-h-0.5 rounded-t-sm"
+                  style={{ background: "linear-gradient(180deg,#d8bf79,#39866a)", height: `${Math.max(2, (d.xp / maxXp) * 80)}%` }}
                 />
               </li>
             ))}
@@ -71,7 +74,7 @@ function StatsPage() {
             <span>{days[0]?.label}</span>
             <span>{days[days.length - 1]?.label}</span>
           </div>
-        </Panel>
+        </section>
         <div className="grid lg:grid-cols-2 gap-5">
           <Panel className="p-5">
             <SectionTitle>Maestría por dominio</SectionTitle>
@@ -86,13 +89,10 @@ function StatsPage() {
                   <div key={domain}>
                     <div className="flex justify-between gap-3 text-sm mb-1">
                       <span className="text-slate-300">{domain}</span>
-                      <span className="font-mono text-slate-300">{avg}%</span>
+                      <span className="font-mono" style={{ color: DOMAIN_META[domain]?.hex }}>{avg}%</span>
                     </div>
                     <div className="h-2 rounded-full bg-slate-800/70 overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${avg}%`, background: DOMAIN_META[domain]?.hex }}
-                      />
+                      <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${avg}%`, background: DOMAIN_META[domain]?.hex, boxShadow: `0 0 10px ${DOMAIN_META[domain]?.hex}55` }} />
                     </div>
                   </div>
                 );
@@ -107,7 +107,7 @@ function StatsPage() {
                   key={r.rank}
                   aria-current={r.rank === rank ? "true" : undefined}
                   className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${
-                    r.rank === rank ? "border-cyan-400/50 bg-cyan-400/10" : "border-transparent"
+                    r.rank === rank ? "border-amber-200/35 bg-amber-100/5" : "border-transparent"
                   } ${data.totalXp >= r.minXp ? "" : "opacity-50"}`}
                 >
                   <RankBadge rank={r.rank} size="sm" />

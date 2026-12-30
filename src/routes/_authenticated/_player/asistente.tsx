@@ -55,18 +55,18 @@ function AssistantPage() {
 
   return (
     <>
-      <PageHeader title="Game Master" subtitle="El Sistema conoce tu progreso y decide contigo el siguiente paso." />
-      <div className="mb-5 flex gap-1 rounded-lg border border-cyan-400/20 bg-void-soft/60 p-1">
+      <PageHeader title="Game Master" subtitle="Inteligencia de campaña · analiza tu progreso y recomienda el siguiente paso." />
+      <div className="mb-5 flex gap-1 overflow-x-auto border-b border-amber-100/15">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`flex-1 rounded-md px-2 py-2 font-display text-xs font-semibold uppercase tracking-wider transition-all sm:text-sm ${
+            className={`min-w-max border-b-2 px-4 py-3 font-display text-xs font-semibold uppercase tracking-wider transition-all sm:text-sm ${
               tab === t.id
-                ? "border border-cyan-400/30 bg-cyan-400/15 text-cyan-200"
-                : "text-slate-500 hover:text-slate-300"
+                ? "border-amber-200 text-amber-100"
+                : "border-transparent text-slate-500 hover:text-emerald-100"
             }`}
           >
             {t.label}
@@ -130,8 +130,12 @@ function ChatTab() {
   };
 
   return (
-    <Panel className="flex h-[70vh] min-h-[420px] flex-col p-0">
-      <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
+    <Panel strong className="flex h-[70vh] min-h-[420px] flex-col overflow-hidden p-0">
+      <div className="flex items-center justify-between border-b border-amber-100/10 px-4 py-3">
+        <div><p className="hud-label text-emerald-200/70">Conexión establecida</p><p className="font-display text-sm text-slate-200">Canal de campaña</p></div>
+        <span className="size-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(96,190,151,.65)]" />
+      </div>
+      <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6" aria-live="polite">
         {messages.length === 0 && !pending && (
           <EmptyState
             icon={<Bot size={32} />}
@@ -145,9 +149,9 @@ function ChatTab() {
         {mutation.isPending && <p className="hud-label animate-pulse">El Sistema analiza tus datos…</p>}
         <div ref={endRef} />
       </div>
-      <div className="space-y-2 border-t border-cyan-400/15 p-3">
+      <div className="space-y-2 border-t border-amber-100/15 bg-black/15 p-3 sm:p-4">
         {error && <ErrorText>{error}</ErrorText>}
-        {notice && <p className="text-xs text-cyan-300">{notice}</p>}
+        {notice && <p className="text-xs text-emerald-200">{notice}</p>}
         <form onSubmit={submit} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
           <label className="sr-only" htmlFor="gm-message">
             Mensaje para el Sistema
@@ -165,7 +169,7 @@ function ChatTab() {
               }
             }}
             placeholder="Escribe al Sistema…"
-            className="min-w-0 resize-none rounded-lg border border-cyan-400/20 bg-void-soft/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-hidden"
+            className="min-w-0 resize-none rounded-lg border border-emerald-200/15 bg-void-soft/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-200/50 focus:outline-hidden"
           />
           <button
             type="submit"
@@ -188,8 +192,8 @@ function Bubble({ role, text }: { role: "user" | "assistant"; text: string }) {
       <div
         className={`max-w-[85%] whitespace-pre-wrap rounded-xl border px-4 py-3 text-sm leading-relaxed ${
           mine
-            ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-50"
-            : "border-slate-600/40 bg-void-soft/70 text-slate-200"
+            ? "border-emerald-200/25 bg-emerald-900/25 text-emerald-50"
+            : "border-amber-100/15 bg-black/25 text-slate-200"
         }`}
       >
         {!mine && <p className="hud-label mb-1">Sistema</p>}
@@ -244,6 +248,11 @@ function RecommendationsTab() {
           const verification = str(r.payload["verification_method"]);
           const proposalType = str(r.payload["proposal_type"]);
           const skillEffects = strings(r.payload["effects"]);
+          const branchSkills = Array.isArray(r.payload["skills"])
+            ? r.payload["skills"].filter((value): value is Record<string, unknown> =>
+                Boolean(value) && typeof value === "object" && !Array.isArray(value),
+              )
+            : [];
           return (
             <Panel key={r.id} className="space-y-3 p-5">
               <div className="flex flex-wrap items-center gap-2">
@@ -261,7 +270,7 @@ function RecommendationsTab() {
                 </ul>
               )}
               {verification && (
-                <p className="text-xs text-cyan-200">
+                <p className="text-xs text-emerald-200">
                   Verificación: {verification === "ai_evaluated" ? "evidencia evaluada por IA" : verification === "automatic" ? "registro automático" : "autodeclarada"}
                 </p>
               )}
@@ -290,7 +299,30 @@ function RecommendationsTab() {
                   {skillEffects.map((effect) => <p key={effect} className="text-emerald-200">Efecto: {effect}</p>)}
                 </div>
               )}
-              {r.reason && <p className="text-sm text-cyan-200/80">Por qué: {r.reason}</p>}
+              {r.rec_type === "skill" && proposalType === "new_branch" && (
+                <div className="space-y-3 border-y border-amber-100/10 py-3">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] uppercase text-amber-100/80">
+                    <span>Especialización · {str(r.payload["specialization"])}</span>
+                    <span>Anclaje · {str(r.payload["parent_skill"])}</span>
+                    <span>{branchSkills.length} nodos</span>
+                  </div>
+                  <ol className="space-y-2">
+                    {branchSkills.map((skill, index) => (
+                      <li key={String(skill["name"])} className="grid grid-cols-[22px_minmax(0,1fr)] gap-2 border-l border-emerald-200/25 pl-3">
+                        <span className="font-mono text-[10px] text-slate-600">{String(index + 1).padStart(2, "0")}</span>
+                        <div>
+                          <p className="font-display text-sm font-semibold text-slate-100">{String(skill["name"] ?? "Habilidad")}</p>
+                          <p className="text-xs text-slate-400">{String(skill["description"] ?? "")}</p>
+                          <p className="mt-1 font-mono text-[9px] text-emerald-200/80">
+                            Requiere {String(skill["parent_skill"] ?? r.payload["parent_skill"])} · Nivel {String(skill["unlock_level"] ?? "?")} · {String(skill["unlock_xp"] ?? "?")} XP
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              {r.reason && <p className="text-sm text-amber-100/80">Por qué: {r.reason}</p>}
               <div className="flex flex-wrap gap-2">
                 {r.rec_type !== "warning" && (
                   <button
@@ -298,7 +330,9 @@ function RecommendationsTab() {
                     disabled={update.isPending}
                     onClick={() => update.mutate({ id: r.id, action: "accept" })}
                   >
-                    {r.rec_type === "skill" ? (proposalType === "upgrade" ? "Proponer mejora" : "Añadir al árbol") : "Aceptar"}
+                    {r.rec_type === "skill"
+                      ? proposalType === "upgrade" ? "Aceptar mejora" : proposalType === "new_branch" ? "Añadir especialización" : "Añadir al árbol"
+                      : "Aceptar"}
                   </button>
                 )}
                 {r.status !== "pospuesto" && (
@@ -371,9 +405,9 @@ function ReportsTab() {
               {stats.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {stats.map((s) => (
-                    <div key={String(s["label"])} className="rounded-lg border border-cyan-400/15 bg-void-soft/60 p-3">
+                    <div key={String(s["label"])} className="rounded-lg border border-amber-100/15 bg-void-soft/60 p-3">
                       <p className="hud-label">{String(s["label"])}</p>
-                      <p className="font-display text-xl font-bold text-cyan-200">{String(s["value"])}</p>
+                      <p className="font-display text-xl font-bold text-amber-100">{String(s["value"])}</p>
                       <p className="text-xs text-slate-500">Semana anterior: {String(s["previous"])}</p>
                     </div>
                   ))}

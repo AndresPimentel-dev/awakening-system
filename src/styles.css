@@ -10,7 +10,7 @@
 @import "tw-animate-css";
 @import "@xyflow/react/dist/style.css";
 
-/* Tokens and component classes carried over from the Bolt project's HUD theme. */
+/* AWAKENING SYSTEM interface tokens and shared HUD components. */
 
 @theme {
   --font-display: "Rajdhani", sans-serif;
@@ -215,5 +215,24 @@
       linear-gradient(rgba(202, 180, 119, 0.055) 1px, transparent 1px),
       linear-gradient(90deg, rgba(202, 180, 119, 0.055) 1px, transparent 1px);
     background-size: 44px 44px;
+  }
+
+  .skill-node--unlock {
+    animation: skillUnlock 900ms ease-out 2;
+  }
+
+  @keyframes skillUnlock {
+    0% {
+      filter: brightness(1);
+      transform: scale(1);
+    }
+    45% {
+      filter: brightness(1.55) drop-shadow(0 0 16px rgba(211, 184, 107, 0.72));
+      transform: scale(1.055);
+    }
+    100% {
+      filter: brightness(1);
+      transform: scale(1);
+    }
   }
 }

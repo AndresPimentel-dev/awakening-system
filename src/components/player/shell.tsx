@@ -85,7 +85,7 @@ function BottomNav() {
             to={item.to}
             className="group flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-display font-medium uppercase tracking-wider transition-colors text-slate-400 hover:text-slate-200 data-[status=active]:text-emerald-300"
           >
-            <span className="relative group-data-[status=active]:drop-shadow-[0_0_8px_rgba(34,211,238,0.7)]">
+            <span className="relative group-data-[status=active]:drop-shadow-[0_0_8px_rgba(96,190,151,0.65)]">
               <item.icon size={20} strokeWidth={1.8} />
               <span className="hidden group-data-[status=active]:block absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-amber-300 shadow-glow-sm" />
             </span>
@@ -144,7 +144,7 @@ function MobileTopBar() {
 function SideNav({ profileName }: { profileName: string }) {
   const onSignedOut = useSignedOut();
   return (
-    <aside className="hidden lg:flex fixed left-0 top-0 bottom-0 w-64 flex-col border-r border-cyan-400/12 bg-void-soft/80 backdrop-blur-xl z-40">
+    <aside className="hidden lg:flex fixed left-0 top-0 bottom-0 w-64 flex-col border-r border-amber-200/10 bg-void-soft/90 backdrop-blur-xl z-40">
       <div className="px-5 pt-6 pb-4">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-lg border border-amber-300/40 flex items-center justify-center shadow-glow-sm">
@@ -161,7 +161,7 @@ function SideNav({ profileName }: { profileName: string }) {
       <div className="px-5 pb-4">
         <div className="glass-panel px-3 py-2.5">
           <p className="hud-label">Jugador</p>
-          <p className="font-display font-semibold text-cyan-200 truncate">{profileName}</p>
+          <p className="font-display font-semibold text-emerald-100 truncate">{profileName}</p>
         </div>
       </div>
       <nav aria-label="Principal" className="flex-1 px-3 space-y-1 overflow-y-auto">
