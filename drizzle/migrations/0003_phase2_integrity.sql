@@ -61,6 +61,45 @@ CREATE TABLE public.game_master_rate_limits (
 ALTER TABLE public.game_master_rate_limits ENABLE ROW LEVEL SECURITY;
 GRANT ALL ON public.game_master_rate_limits TO service_role;
 
+CREATE OR REPLACE FUNCTION public.guard_ai_recommendation_write() RETURNS trigger
+LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE v_action text; v_skill_id uuid; v_target public.skills;
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    NEW.id := OLD.id;
+    NEW.user_id := OLD.user_id;
+    NEW.rec_type := OLD.rec_type;
+    NEW.payload := OLD.payload;
+    NEW.reason := OLD.reason;
+    NEW.created_at := OLD.created_at;
+    NEW.status := OLD.status;
+    NEW.snoozed_until := OLD.snoozed_until;
+  END IF;
+  IF TG_OP = 'UPDATE' AND OLD.rec_type = 'skill' AND NEW.status = 'aceptado' AND OLD.status <> 'aceptado' THEN
+    v_action := COALESCE(OLD.payload ->> 'proposal_type', 'new_skill');
+    IF v_action = 'new_skill' THEN
+      SELECT s.id INTO v_skill_id FROM public.skills s
+      WHERE s.user_id = OLD.user_id AND lower(s.name) = lower(OLD.payload ->> 'name')
+        AND s.origin = 'ai' AND s.unlocked_at IS NULL
+        AND EXISTS (SELECT 1 FROM public.skill_prerequisites p
+          WHERE p.user_id = s.user_id AND p.skill_id = s.id)
+      LIMIT 1;
+      IF v_skill_id IS NULL THEN RAISE EXCEPTION 'La propuesta requiere una habilidad AI bloqueada y conectada'; END IF;
+    ELSIF v_action = 'upgrade' THEN
+      SELECT s.* INTO v_target FROM public.skills s
+      WHERE s.user_id = OLD.user_id AND lower(s.name) = lower(OLD.payload ->> 'target_skill')
+      FOR UPDATE;
+      IF NOT FOUND OR v_target.skill_level >= v_target.max_level THEN
+        RAISE EXCEPTION 'La propuesta no creó una mejora de habilidad válida';
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'Tipo de recomendación de habilidad no válido';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 CREATE FUNCTION public.consume_game_master_rate_limit(p_endpoint text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -275,12 +314,15 @@ BEGIN
   IF p_user IS NULL THEN RAISE EXCEPTION 'Jugador no válido'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(p_user::text, 0));
   SELECT * INTO v_ev FROM public.mission_evidence
+    WHERE id = p_evidence_id AND user_id = p_user;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Evidencia no encontrada'; END IF;
+  SELECT * INTO v_quest FROM public.quests WHERE id = v_ev.quest_id AND user_id = p_user FOR UPDATE;
+  IF NOT FOUND OR v_quest.verification_method <> 'ai_evaluated' THEN RAISE EXCEPTION 'Mision no válida'; END IF;
+  SELECT * INTO v_ev FROM public.mission_evidence
     WHERE id = p_evidence_id AND user_id = p_user FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Evidencia no encontrada'; END IF;
   IF v_ev.status <> 'pending' THEN RAISE EXCEPTION 'Evidencia ya evaluada'; END IF;
   IF v_ev.content IS DISTINCT FROM p_evidence_content THEN RAISE EXCEPTION 'La evidencia cambió durante la evaluación'; END IF;
-  SELECT * INTO v_quest FROM public.quests WHERE id = v_ev.quest_id AND user_id = p_user FOR UPDATE;
-  IF NOT FOUND OR v_quest.verification_method <> 'ai_evaluated' THEN RAISE EXCEPTION 'Mision no válida'; END IF;
   v_passed := COALESCE(p_passed, false) AND v_score >= 70;
   IF v_passed AND EXISTS (SELECT 1 FROM public.quest_completions
       WHERE quest_id = v_quest.id AND user_id = p_user AND period_key = v_ev.period_key) THEN

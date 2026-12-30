@@ -29,6 +29,9 @@ training, learning sessions, player statistics and a Gemini Game Master.
 	migration 0001_mission_verification.sql.
 - Persisted skill unlocks, attributes, prerequisites, upgrades and AI skill
 	proposal acceptance are introduced by 0002_skill_progression.sql.
+- Mission write hardening, database-backed Gemini quotas, transaction-safe
+	evidence evaluation and XP-triggered skill synchronization are introduced
+	by 0003_phase2_integrity.sql.
 - The visual skill graph is src/components/player/SkillTree.tsx; unlock state
 	presentation is derived in src/lib/skill-progression.ts from database
 	requirements and unlocked_at.
@@ -46,6 +49,8 @@ training, learning sessions, player statistics and a Gemini Game Master.
 - SUPABASE_SERVICE_ROLE_KEY: server-only privileged Supabase client.
 - GEMINI_API_KEY: server-only Game Master access; GEMINI_MODEL is optional.
 - GAME_MASTER_DAILY_LIMIT: optional daily chat limit, default 80.
+- Mission proposals are limited to 3 per rolling 24-hour window and weekly
+	reports to 1 per rolling 24-hour window by PostgreSQL RPC.
 - LOVABLE_CRON_SECRET and LOVABLE_CRON_SECRET_PREVIOUS: optional cron request
 	authentication secrets.
 - LOVABLE_DB_MIGRATION_URL: Drizzle migration connection string.
@@ -61,4 +66,6 @@ training, learning sessions, player statistics and a Gemini Game Master.
 
 Vitest tests live in src/test/ and use src/test/setup.ts. Package scripts are
 defined in package.json; bun.lock is the dependency lockfile.
+PostgreSQL migration/invariant tests live in drizzle/tests/ and run in the CI
+workflow with PostgreSQL 16.
 -->

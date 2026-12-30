@@ -255,6 +255,35 @@ export type Database = {
           },
         ]
       }
+      game_master_rate_limits: {
+        Row: {
+          endpoint: string
+          request_count: number
+          user_id: string
+          window_started_at: string
+        }
+        Insert: {
+          endpoint: string
+          request_count?: number
+          user_id: string
+          window_started_at: string
+        }
+        Update: {
+          endpoint?: string
+          request_count?: number
+          user_id?: string
+          window_started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_master_rate_limits_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       journal_entries: {
         Row: {
           content: string
@@ -1200,6 +1229,7 @@ export type Database = {
         Args: { p_evidence?: string; p_quest_id: string }
         Returns: Json
       }
+      consume_game_master_rate_limit: { Args: { p_endpoint: string }; Returns: Json }
       finish_quest: {
         Args: {
           p_evidence: string
@@ -1281,6 +1311,7 @@ export type Database = {
           p_correct: Json
           p_criteria: Json
           p_evidence_id: string
+          p_evidence_content: string
           p_improvements: Json
           p_incorrect: Json
           p_model: string

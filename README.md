@@ -28,7 +28,9 @@ bun run build
 
 ## Database
 
-PostgreSQL schema and migrations are in `drizzle/`. The current app uses Supabase RLS and database functions for player data, mission completion, experience and skill progression. Apply migrations to the intended Supabase database before deploying application code that depends on them.
+PostgreSQL schema and migrations are in `drizzle/`. The current app uses Supabase RLS and database functions for player data, mission completion, experience and skill progression. Migration `0003_phase2_integrity.sql` enforces self-reported player-created missions, persistent Gemini generation quotas, evidence version checks and automatic skill-unlock synchronization on XP changes. Apply migrations to the intended Supabase database before deploying application code that depends on them.
+
+The `main` branch and pull requests run lint, Vitest, build, all SQL migrations against PostgreSQL 16, SQL security/progression invariants and a concurrent quota check through GitHub Actions.
 
 ## Main technologies
 

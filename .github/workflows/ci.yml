@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: awakening
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d awakening"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/awakening
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
+      - name: Prepare PostgreSQL test roles
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/tests/postgres-bootstrap.sql
+      - name: Apply migrations to PostgreSQL
+        run: |
+          for migration in drizzle/migrations/000{0,1,2,3}_*.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Verify database security and progression invariants
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/tests/phase2_invariants.sql
+      - name: Verify concurrent PostgreSQL rate limits
+        run: bun run drizzle/tests/rate-limit-concurrency.ts
+      - name: Verify concurrent evidence evaluation
+        run: bun run drizzle/tests/evidence-race.ts

@@ -2,7 +2,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { geminiRateLimiter, type GeminiEndpoint } from "./game-master-rate-limit";
 
 type Db = SupabaseClient<Database>;
 type Row = Record<string, unknown>;
@@ -458,21 +457,14 @@ function fail(error: unknown): { ok: false; error: string } {
   return { ok: false, error: "No se pudo completar la operación. Inténtalo de nuevo." };
 }
 
-async function requireGenerationSlot(db: Db, userId: string, endpoint: GeminiEndpoint): Promise<void> {
-  if (!geminiRateLimiter.consume(userId, endpoint)) {
-    throw new GameMasterError("Alcanzaste el límite diario de esta función. Inténtalo mañana.");
-  }
-  const since = new Date(Date.now() - 86_400_000).toISOString();
-  let query = db
-    .from("ai_recommendations")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", since);
-  query = endpoint === "evolution_report" ? query.eq("rec_type", "report") : query.neq("rec_type", "report");
-  const { count, error } = await query;
+async function requireGenerationSlot(
+  db: Db,
+  endpoint: "mission_proposals" | "evolution_report",
+): Promise<void> {
+  const { data, error } = await db.rpc("consume_game_master_rate_limit", { p_endpoint: endpoint });
   if (error) throw new GameMasterError("No se pudo comprobar el límite de uso. Inténtalo de nuevo.");
-  const persistedLimit = endpoint === "evolution_report" ? 1 : 15;
-  if ((count ?? 0) >= persistedLimit) {
+  const result = data as { allowed?: unknown } | null;
+  if (result?.allowed !== true) {
     throw new GameMasterError("Alcanzaste el límite diario de esta función. Inténtalo mañana.");
   }
 }
@@ -559,7 +551,7 @@ export async function chatWithGameMaster(
 
 export async function generateMissionProposals(db: Db, userId: string): Promise<GameMasterResult<{ recommendations: number }>> {
   try {
-    await requireGenerationSlot(db, userId, "mission_proposals");
+    await requireGenerationSlot(db, "mission_proposals");
     const player = await loadPlayer(db);
     const task = `TAREA: propone entre 3 y 5 recomendaciones para los próximos días: al menos 3 misiones personalizadas y variadas (tipos y categorías distintas), y, si los datos lo justifican, un aviso de debilidad o estancamiento, una habilidad que conviene aprender ahora o un descubrimiento inesperado. Devuelve {"recommendations": [...]}. ${REC_FORMAT}`;
     const result = await geminiJson(missionsSchema, systemPrompt(player, task), [
@@ -673,6 +665,7 @@ async function submitAndEvaluateMissionEvidenceLocked(
     const { data: progress, error: recordError } = await supabaseAdmin.rpc("record_mission_evaluation", {
       p_evidence_id: evidenceId,
       p_user: userId,
+      p_evidence_content: evidence.content,
       p_passed: passed,
       p_score: evaluation.score,
       p_summary: evaluation.summary,
@@ -695,7 +688,7 @@ async function submitAndEvaluateMissionEvidenceLocked(
 
 export async function generateEvolutionReport(db: Db, userId: string): Promise<GameMasterResult<{ headline: string }>> {
   try {
-    await requireGenerationSlot(db, userId, "evolution_report");
+    await requireGenerationSlot(db, "evolution_report");
     const player = await loadPlayer(db);
     const [from, to, prevFrom, prevTo] = [isoDay(-6), isoDay(0), isoDay(-13), isoDay(-7)];
     const stat = (label: string, list: Row[], key: string, field?: string, unit?: string) => {

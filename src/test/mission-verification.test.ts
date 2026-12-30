@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { createGeminiRateLimiter } from "@/lib/game-master-rate-limit";
 
 const state = vi.hoisted(() => ({
   evidence: [] as Record<string, unknown>[],
@@ -68,7 +67,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   },
 }));
 
-import { submitAndEvaluateMissionEvidence } from "@/lib/game-master.server";
+import { generateMissionProposals, submitAndEvaluateMissionEvidence } from "@/lib/game-master.server";
 
 function geminiResponse(passed: boolean, score: number): Response {
   const body = {
@@ -117,17 +116,14 @@ afterEach(() => {
 });
 
 describe("Gemini verification safeguards", () => {
-  it("rate-limits per user and endpoint and expires attempts after the window", () => {
-    const limiter = createGeminiRateLimiter();
-    const start = 1_000_000;
-    expect(limiter.consume("user-1", "mission_proposals", start)).toBe(true);
-    expect(limiter.consume("user-1", "mission_proposals", start + 1)).toBe(true);
-    expect(limiter.consume("user-1", "mission_proposals", start + 2)).toBe(true);
-    expect(limiter.consume("user-1", "mission_proposals", start + 3)).toBe(false);
-    expect(limiter.consume("user-2", "mission_proposals", start + 3)).toBe(true);
-    expect(limiter.consume("user-1", "evolution_report", start + 3)).toBe(true);
-    expect(limiter.consume("user-1", "evolution_report", start + 4)).toBe(false);
-    expect(limiter.consume("user-1", "mission_proposals", start + 86_400_001)).toBe(true);
+  it("uses the persistent PostgreSQL quota and stops before calling Gemini when denied", async () => {
+    const rpc = vi.fn(async () => ({ data: { allowed: false }, error: null }));
+    const db = { rpc } as unknown as SupabaseClient<Database>;
+    const result = await generateMissionProposals(db, "user-1");
+
+    expect(result.ok).toBe(false);
+    expect(rpc).toHaveBeenCalledWith("consume_game_master_rate_limit", { p_endpoint: "mission_proposals" });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("records XP only for an approved evaluation and rejects duplicate completion", async () => {
@@ -174,6 +170,19 @@ describe("Gemini verification safeguards", () => {
     const retry = await submitAndEvaluateMissionEvidence(db, "user-1", "quest-1", "Evidencia reintentada con más información útil.");
     expect(retry.ok).toBe(true);
     expect(state.recordArgs).toHaveLength(1);
+  });
+
+  it("refuses to record a Gemini result if pending evidence changed during evaluation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (state.evidence[0]) state.evidence[0]["content"] = "Different evidence replaced the evaluated version.";
+      return geminiResponse(true, 94);
+    }));
+    const result = await submitAndEvaluateMissionEvidence(
+      authenticatedDb(), "user-1", "quest-1", "Original evidence with sufficient length for evaluation.",
+    );
+    expect(result.ok).toBe(false);
+    expect(state.recordArgs).toHaveLength(0);
+    expect(state.evidence[0]?.["status"]).toBe("pending");
   });
 
   it("serializes concurrent submissions so a passing attempt grants once", async () => {
