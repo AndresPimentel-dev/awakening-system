@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/player/shell";
 import { Panel, RankBadge, SectionTitle } from "@/components/player/ui";
 
 export const Route = createFileRoute("/_authenticated/_player/estadisticas")({
-  head: () => pageHead("Estadísticas", "Tu XP, tu rango y tu maestría por dominio."),
+  head: () => pageHead("Estadísticas", "Tu XP, tu rango y tu dominio demostrado por rama."),
   component: StatsPage,
 });
 
@@ -51,8 +51,15 @@ function StatsPage() {
         </dl>
         <section className="rounded-2xl border border-amber-100/15 bg-[linear-gradient(150deg,rgba(22,34,26,.82),rgba(8,14,11,.9))] p-5 sm:p-7">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-            <div><p className="hud-label text-emerald-200/70">Ritmo de avance</p><h2 className="font-display text-xl font-semibold text-slate-100">XP · últimos {DAYS} días</h2></div>
-            <p className="font-mono text-xs text-amber-100">{days.reduce((sum, day) => sum + day.xp, 0).toLocaleString("es")} XP registrados</p>
+            <div>
+              <p className="hud-label text-emerald-200/70">Ritmo de avance</p>
+              <h2 className="font-display text-xl font-semibold text-slate-100">
+                XP · últimos {DAYS} días
+              </h2>
+            </div>
+            <p className="font-mono text-xs text-amber-100">
+              {days.reduce((sum, day) => sum + day.xp, 0).toLocaleString("es")} XP registrados
+            </p>
           </div>
           <ul className="flex h-48 items-end gap-1 border-b border-amber-100/10 sm:gap-2">
             {days.map((d) => (
@@ -65,7 +72,10 @@ function StatsPage() {
                 {d.xp > 0 && <span className="font-mono text-[10px] text-amber-100">{d.xp}</span>}
                 <span
                   className="min-h-0.5 rounded-t-sm"
-                  style={{ background: "linear-gradient(180deg,#d8bf79,#39866a)", height: `${Math.max(2, (d.xp / maxXp) * 80)}%` }}
+                  style={{
+                    background: "linear-gradient(180deg,#d8bf79,#39866a)",
+                    height: `${Math.max(2, (d.xp / maxXp) * 80)}%`,
+                  }}
                 />
               </li>
             ))}
@@ -77,22 +87,31 @@ function StatsPage() {
         </section>
         <div className="grid lg:grid-cols-2 gap-5">
           <Panel className="p-5">
-            <SectionTitle>Maestría por dominio</SectionTitle>
+            <SectionTitle>Dominio demostrado por dominio</SectionTitle>
             <div className="space-y-3">
               {DOMAINS.map((domain) => {
                 const skills = data.skills.filter((s) => s.domain === domain);
                 if (skills.length === 0) return null;
                 const avg = Math.round(
-                  skills.reduce((sum, s) => sum + s.mastery, 0) / skills.length,
+                  skills.reduce((sum, s) => sum + s.demonstrated_mastery, 0) / skills.length,
                 );
                 return (
                   <div key={domain}>
                     <div className="flex justify-between gap-3 text-sm mb-1">
                       <span className="text-slate-300">{domain}</span>
-                      <span className="font-mono" style={{ color: DOMAIN_META[domain]?.hex }}>{avg}%</span>
+                      <span className="font-mono" style={{ color: DOMAIN_META[domain]?.hex }}>
+                        {avg}%
+                      </span>
                     </div>
                     <div className="h-2 rounded-full bg-slate-800/70 overflow-hidden">
-                      <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${avg}%`, background: DOMAIN_META[domain]?.hex, boxShadow: `0 0 10px ${DOMAIN_META[domain]?.hex}55` }} />
+                      <div
+                        className="h-full rounded-full transition-[width] duration-700"
+                        style={{
+                          width: `${avg}%`,
+                          background: DOMAIN_META[domain]?.hex,
+                          boxShadow: `0 0 10px ${DOMAIN_META[domain]?.hex}55`,
+                        }}
+                      />
                     </div>
                   </div>
                 );

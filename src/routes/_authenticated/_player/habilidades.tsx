@@ -33,12 +33,19 @@ function SkillsPage() {
     [data.skills, data.prereqs, data.totalXp, data.attrs],
   );
   const counts = useMemo(() => {
-    const result: Record<SkillNodeStatus, number> = { blocked: 0, available: 0, unlocked: 0, maximized: 0 };
+    const result: Record<SkillNodeStatus, number> = {
+      blocked: 0,
+      available: 0,
+      unlocked: 0,
+      maximized: 0,
+    };
     for (const value of progressions.values()) result[value.status] += 1;
     return result;
   }, [progressions]);
   const branches = useMemo(() => {
-    const specializations = [...new Set(data.skills.map((skill) => skill.specialization ?? skill.domain))]
+    const specializations = [
+      ...new Set(data.skills.map((skill) => skill.specialization ?? skill.domain)),
+    ]
       .filter((specialization) => !DOMAINS.includes(specialization as (typeof DOMAINS)[number]))
       .sort((a, b) => a.localeCompare(b, "es"));
     return [
@@ -52,7 +59,9 @@ function SkillsPage() {
       ...specializations.map((specialization) => ({
         id: specialization,
         label: specialization,
-        count: data.skills.filter((skill) => (skill.specialization ?? skill.domain) === specialization).length,
+        count: data.skills.filter(
+          (skill) => (skill.specialization ?? skill.domain) === specialization,
+        ).length,
         color: "#d8bf79",
       })),
     ];
@@ -82,7 +91,8 @@ function SkillsPage() {
     }
     return visible;
   }, [data.skills, data.prereqs, focusedBranch]);
-  const skillXpAvailable = data.totalXp - skillPurchases.reduce((sum, purchase) => sum + purchase.xp_cost, 0);
+  const skillXpAvailable =
+    data.totalXp - skillPurchases.reduce((sum, purchase) => sum + purchase.xp_cost, 0);
   const [creating, setCreating] = useState(false);
   const selected = data.skills.find((s) => s.id === id);
   const close = () => void navigate({ search: {} });
@@ -104,12 +114,14 @@ function SkillsPage() {
         }
       />
       <div className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-amber-200/15 bg-amber-100/10 sm:grid-cols-4">
-        {([
-          ["Disponibles", counts.available, "text-amber-300"],
-          ["En desarrollo", counts.unlocked, "text-emerald-300"],
-          ["Dominadas", counts.maximized, "text-yellow-200"],
-          ["Por descubrir", counts.blocked, "text-slate-400"],
-        ] as const).map(([label, count, tone]) => (
+        {(
+          [
+            ["Disponibles", counts.available, "text-amber-300"],
+            ["En desarrollo", counts.unlocked, "text-emerald-300"],
+            ["Dominadas", counts.maximized, "text-yellow-200"],
+            ["Por descubrir", counts.blocked, "text-slate-400"],
+          ] as const
+        ).map(([label, count, tone]) => (
           <div key={label} className="bg-void-panel/90 px-4 py-3">
             <p className="hud-label">{label}</p>
             <p className={`mt-1 font-display text-xl font-bold ${tone}`}>{count}</p>
@@ -122,10 +134,15 @@ function SkillsPage() {
             <GitBranch size={15} className="text-amber-200" aria-hidden />
             <div>
               <p className="font-display text-sm font-semibold text-slate-100">Ramas</p>
-              <p className="font-mono text-[9px] uppercase tracking-wider text-slate-500">Elige una senda</p>
+              <p className="font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                Elige una senda
+              </p>
             </div>
           </div>
-          <nav aria-label="Ramas de habilidades" className="flex gap-2 overflow-x-auto pb-1 xl:flex-col xl:overflow-visible">
+          <nav
+            aria-label="Ramas de habilidades"
+            className="flex gap-2 overflow-x-auto pb-1 xl:flex-col xl:overflow-visible"
+          >
             {branches.map((branch) => (
               <button
                 key={branch.id}
@@ -135,7 +152,10 @@ function SkillsPage() {
                 className={`flex min-w-max items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-xs transition-colors xl:w-full ${focusedBranch === branch.id ? "border-amber-200/35 bg-amber-100/10 text-slate-100" : "border-transparent text-slate-400 hover:border-emerald-200/15 hover:bg-emerald-100/5"}`}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="size-2 shrink-0 rounded-sm" style={{ background: branch.color }} />
+                  <span
+                    className="size-2 shrink-0 rounded-sm"
+                    style={{ background: branch.color }}
+                  />
                   <span className="truncate">{branch.label}</span>
                 </span>
                 <span className="font-mono text-[10px] text-slate-500">{branch.count}</span>

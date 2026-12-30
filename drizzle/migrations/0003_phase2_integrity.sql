@@ -186,9 +186,6 @@ BEGIN
   RETURN NEW;
 END;
 $$;
-CREATE TRIGGER ai_recommendations_payload_guard BEFORE UPDATE ON public.ai_recommendations
-  FOR EACH ROW EXECUTE FUNCTION public.guard_ai_recommendation_write();
-
 CREATE FUNCTION public.consume_game_master_rate_limit(p_endpoint text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE

@@ -18,7 +18,7 @@ const motionComponentCache = new Map<
 >();
 
 const getMotionComponent = (element: keyof JSX.IntrinsicElements) => {
-  let component = motionComponentCache.get(element);
+  const component = motionComponentCache.get(element);
   if (!component) {
     const created = motion.create(element) as unknown as React.ComponentType<MotionHTMLProps>;
     motionComponentCache.set(element, created);

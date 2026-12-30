@@ -29,17 +29,20 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run lint
+      - run: bun run typecheck
       - run: bun run test
       - run: bun run build
       - name: Prepare PostgreSQL test roles
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/tests/postgres-bootstrap.sql
       - name: Apply migrations to PostgreSQL
         run: |
-          for migration in drizzle/migrations/000{0,1,2,3}_*.sql; do
+          for migration in drizzle/migrations/000*.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Verify database security and progression invariants
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/tests/phase2_invariants.sql
+      - name: Verify gym session integrity and synchronization invariants
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/tests/gym_invariants.sql
       - name: Verify concurrent PostgreSQL rate limits
         run: bun run drizzle/tests/rate-limit-concurrency.ts
       - name: Verify concurrent evidence evaluation

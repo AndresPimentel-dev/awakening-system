@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable-client";
+import { getTrainingExerciseCatalog } from "./workout-queries";
 import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import type {
   Profile,
@@ -284,11 +285,24 @@ export async function getExercises(): Promise<Exercise[]> {
 export async function addExercise(
   name: string,
   muscleGroup: string,
-  equipment: string,
+  equipment: string | null,
+  details: Pick<
+    TablesInsert<"exercises">,
+    "description" | "instructions" | "secondary_muscles" | "movement_pattern"
+  > = {},
 ): Promise<Exercise> {
+  const { data: auth, error: authError } = await lovable.auth.getSession();
+  if (authError) throw authError;
+  if (!auth) throw new Error("Debes iniciar sesión para crear ejercicios.");
   const { data, error } = await supabase
     .from("exercises")
-    .insert({ name, muscle_group: muscleGroup, equipment })
+    .insert({
+      user_id: auth.user.id,
+      name,
+      muscle_group: muscleGroup,
+      equipment,
+      ...details,
+    })
     .select()
     .single();
   if (error) throw error;
@@ -546,12 +560,18 @@ export const skillUpgradePurchasesQuery = queryOptions({
 export const missionVerificationQuery = queryOptions({
   queryKey: ["mission-verification"],
   queryFn: async () => {
-    const [evidence, evaluations] = await Promise.all([getMissionEvidence(), getMissionEvaluations()]);
+    const [evidence, evaluations] = await Promise.all([
+      getMissionEvidence(),
+      getMissionEvaluations(),
+    ]);
     return { evidence, evaluations };
   },
 });
 export const workoutsQuery = queryOptions({ queryKey: ["workouts"], queryFn: getWorkouts });
-export const exercisesQuery = queryOptions({ queryKey: ["exercises"], queryFn: getExercises });
+export const exercisesQuery = queryOptions({
+  queryKey: ["exercises"],
+  queryFn: getTrainingExerciseCatalog,
+});
 export const learningQuery = queryOptions({
   queryKey: ["learning"],
   queryFn: getLearningSessions,

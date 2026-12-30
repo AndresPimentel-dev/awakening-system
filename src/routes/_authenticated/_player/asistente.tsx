@@ -16,7 +16,8 @@ import { PageHeader } from "@/components/player/shell";
 import { EmptyState, ErrorText, Panel, StatusPill } from "@/components/player/ui";
 
 export const Route = createFileRoute("/_authenticated/_player/asistente")({
-  head: () => pageHead("Game Master", "Conversa con el Sistema y recibe misiones e informes a tu medida."),
+  head: () =>
+    pageHead("Game Master", "Conversa con el Sistema y recibe misiones e informes a tu medida."),
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.ensureQueryData(recommendationsQuery),
@@ -55,7 +56,10 @@ function AssistantPage() {
 
   return (
     <>
-      <PageHeader title="Game Master" subtitle="Inteligencia de campaña · analiza tu progreso y recomienda el siguiente paso." />
+      <PageHeader
+        title="Game Master"
+        subtitle="Inteligencia de campaña · analiza tu progreso y recomienda el siguiente paso."
+      />
       <div className="mb-5 flex gap-1 overflow-x-auto border-b border-amber-100/15">
         {TABS.map((t) => (
           <button
@@ -132,7 +136,10 @@ function ChatTab() {
   return (
     <Panel strong className="flex h-[70vh] min-h-[420px] flex-col overflow-hidden p-0">
       <div className="flex items-center justify-between border-b border-amber-100/10 px-4 py-3">
-        <div><p className="hud-label text-emerald-200/70">Conexión establecida</p><p className="font-display text-sm text-slate-200">Canal de campaña</p></div>
+        <div>
+          <p className="hud-label text-emerald-200/70">Conexión establecida</p>
+          <p className="font-display text-sm text-slate-200">Canal de campaña</p>
+        </div>
         <span className="size-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(96,190,151,.65)]" />
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6" aria-live="polite">
@@ -146,7 +153,9 @@ function ChatTab() {
           <Bubble key={m.id} role={m.role} text={m.text} />
         ))}
         {pending && <Bubble role="user" text={pending} />}
-        {mutation.isPending && <p className="hud-label animate-pulse">El Sistema analiza tus datos…</p>}
+        {mutation.isPending && (
+          <p className="hud-label animate-pulse">El Sistema analiza tus datos…</p>
+        )}
         <div ref={endRef} />
       </div>
       <div className="space-y-2 border-t border-amber-100/15 bg-black/15 p-3 sm:p-4">
@@ -249,18 +258,25 @@ function RecommendationsTab() {
           const proposalType = str(r.payload["proposal_type"]);
           const skillEffects = strings(r.payload["effects"]);
           const branchSkills = Array.isArray(r.payload["skills"])
-            ? r.payload["skills"].filter((value): value is Record<string, unknown> =>
-                Boolean(value) && typeof value === "object" && !Array.isArray(value),
+            ? r.payload["skills"].filter(
+                (value): value is Record<string, unknown> =>
+                  Boolean(value) && typeof value === "object" && !Array.isArray(value),
               )
             : [];
           return (
             <Panel key={r.id} className="space-y-3 p-5">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={r.rec_type === "warning" ? "amber" : "cyan"}>{TYPE_LABELS[r.rec_type]}</StatusPill>
-                {str(r.payload["difficulty"]) && <StatusPill tone="slate">Rango {str(r.payload["difficulty"])}</StatusPill>}
+                <StatusPill tone={r.rec_type === "warning" ? "amber" : "cyan"}>
+                  {TYPE_LABELS[r.rec_type]}
+                </StatusPill>
+                {str(r.payload["difficulty"]) && (
+                  <StatusPill tone="slate">Rango {str(r.payload["difficulty"])}</StatusPill>
+                )}
                 {r.status === "pospuesto" && <StatusPill tone="slate">Pospuesta</StatusPill>}
               </div>
-              {name && <h2 className="font-display text-lg font-semibold text-slate-100">{name}</h2>}
+              {name && (
+                <h2 className="font-display text-lg font-semibold text-slate-100">{name}</h2>
+              )}
               {detail && <p className="text-sm text-slate-300">{detail}</p>}
               {objectives.length > 0 && (
                 <ul className="list-disc space-y-1 pl-5 text-sm text-slate-300">
@@ -271,32 +287,52 @@ function RecommendationsTab() {
               )}
               {verification && (
                 <p className="text-xs text-emerald-200">
-                  Verificación: {verification === "ai_evaluated" ? "evidencia evaluada por IA" : verification === "automatic" ? "registro automático" : "autodeclarada"}
+                  Verificación:{" "}
+                  {verification === "ai_evaluated"
+                    ? "evidencia evaluada por IA"
+                    : verification === "automatic"
+                      ? "registro automático"
+                      : "autodeclarada"}
                 </p>
               )}
               {criteria.length > 0 && (
                 <div className="space-y-1 text-xs text-slate-300">
                   <p className="hud-label">Criterios de éxito</p>
-                  {criteria.map((criterion) => <p key={criterion}>· {criterion}</p>)}
+                  {criteria.map((criterion) => (
+                    <p key={criterion}>· {criterion}</p>
+                  ))}
                 </div>
               )}
               {evidence && <p className="text-xs text-slate-400">Evidencia: {evidence}</p>}
               {r.rec_type === "skill" && proposalType === "new_skill" && (
                 <div className="grid grid-cols-2 gap-2 border-y border-amber-100/10 py-3 text-xs text-slate-300">
                   <p>Rama: {str(r.payload["specialization"]) ?? str(r.payload["domain"])}</p>
-                  <p>Requisito: nivel {String(r.payload["unlock_level"] ?? "?")} · {String(r.payload["unlock_xp"] ?? "?")} XP</p>
+                  <p>
+                    Requisito: nivel {String(r.payload["unlock_level"] ?? "?")} ·{" "}
+                    {String(r.payload["unlock_xp"] ?? "?")} XP
+                  </p>
                   <p>Dominio: {str(r.payload["domain"])}</p>
                   <p>Maestría previa: {String(r.payload["prerequisite_mastery"] ?? "?")}%</p>
-                  {str(r.payload["parent_skill"]) && <p>Conecta con: {str(r.payload["parent_skill"])}</p>}
+                  {str(r.payload["parent_skill"]) && (
+                    <p>Conecta con: {str(r.payload["parent_skill"])}</p>
+                  )}
                   <p>Mejora máxima: nivel {String(r.payload["max_level"] ?? 1)}</p>
-                  {skillEffects.map((effect) => <p key={effect} className="col-span-2 text-emerald-200">Efecto: {effect}</p>)}
+                  {skillEffects.map((effect) => (
+                    <p key={effect} className="col-span-2 text-emerald-200">
+                      Efecto: {effect}
+                    </p>
+                  ))}
                 </div>
               )}
               {r.rec_type === "skill" && proposalType === "upgrade" && (
                 <div className="space-y-1 border-y border-amber-100/10 py-3 text-xs text-slate-300">
                   <p>Mejora para: {str(r.payload["target_skill"])}</p>
                   <p>Coste: {String(r.payload["upgrade_xp_cost"] ?? "?")} XP</p>
-                  {skillEffects.map((effect) => <p key={effect} className="text-emerald-200">Efecto: {effect}</p>)}
+                  {skillEffects.map((effect) => (
+                    <p key={effect} className="text-emerald-200">
+                      Efecto: {effect}
+                    </p>
+                  ))}
                 </div>
               )}
               {r.rec_type === "skill" && proposalType === "new_branch" && (
@@ -308,13 +344,24 @@ function RecommendationsTab() {
                   </div>
                   <ol className="space-y-2">
                     {branchSkills.map((skill, index) => (
-                      <li key={String(skill["name"])} className="grid grid-cols-[22px_minmax(0,1fr)] gap-2 border-l border-emerald-200/25 pl-3">
-                        <span className="font-mono text-[10px] text-slate-600">{String(index + 1).padStart(2, "0")}</span>
+                      <li
+                        key={String(skill["name"])}
+                        className="grid grid-cols-[22px_minmax(0,1fr)] gap-2 border-l border-emerald-200/25 pl-3"
+                      >
+                        <span className="font-mono text-[10px] text-slate-600">
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
                         <div>
-                          <p className="font-display text-sm font-semibold text-slate-100">{String(skill["name"] ?? "Habilidad")}</p>
-                          <p className="text-xs text-slate-400">{String(skill["description"] ?? "")}</p>
+                          <p className="font-display text-sm font-semibold text-slate-100">
+                            {String(skill["name"] ?? "Habilidad")}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {String(skill["description"] ?? "")}
+                          </p>
                           <p className="mt-1 font-mono text-[9px] text-emerald-200/80">
-                            Requiere {String(skill["parent_skill"] ?? r.payload["parent_skill"])} · Nivel {String(skill["unlock_level"] ?? "?")} · {String(skill["unlock_xp"] ?? "?")} XP
+                            Requiere {String(skill["parent_skill"] ?? r.payload["parent_skill"])} ·
+                            Nivel {String(skill["unlock_level"] ?? "?")} ·{" "}
+                            {String(skill["unlock_xp"] ?? "?")} XP
                           </p>
                         </div>
                       </li>
@@ -331,7 +378,11 @@ function RecommendationsTab() {
                     onClick={() => update.mutate({ id: r.id, action: "accept" })}
                   >
                     {r.rec_type === "skill"
-                      ? proposalType === "upgrade" ? "Aceptar mejora" : proposalType === "new_branch" ? "Añadir especialización" : "Añadir al árbol"
+                      ? proposalType === "upgrade"
+                        ? "Aceptar mejora"
+                        : proposalType === "new_branch"
+                          ? "Añadir especialización"
+                          : "Añadir al árbol"
                       : "Aceptar"}
                   </button>
                 )}
@@ -390,7 +441,9 @@ function ReportsTab() {
         <EmptyState icon={<FileText size={32} />} title="Aún no hay informes de evolución" />
       ) : (
         data.map((r) => {
-          const stats = Array.isArray(r.payload["stats"]) ? (r.payload["stats"] as Record<string, unknown>[]) : [];
+          const stats = Array.isArray(r.payload["stats"])
+            ? (r.payload["stats"] as Record<string, unknown>[])
+            : [];
           const sections = [
             { title: "Hechos", items: strings(r.payload["facts"]) },
             { title: "Análisis del Sistema (estimación)", items: strings(r.payload["analysis"]) },
@@ -401,14 +454,23 @@ function ReportsTab() {
               <p className="hud-label">
                 {str(r.payload["period_start"])} → {str(r.payload["period_end"])}
               </p>
-              <h2 className="font-display text-lg font-semibold text-slate-100">{str(r.payload["headline"])}</h2>
+              <h2 className="font-display text-lg font-semibold text-slate-100">
+                {str(r.payload["headline"])}
+              </h2>
               {stats.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {stats.map((s) => (
-                    <div key={String(s["label"])} className="rounded-lg border border-amber-100/15 bg-void-soft/60 p-3">
+                    <div
+                      key={String(s["label"])}
+                      className="rounded-lg border border-amber-100/15 bg-void-soft/60 p-3"
+                    >
                       <p className="hud-label">{String(s["label"])}</p>
-                      <p className="font-display text-xl font-bold text-amber-100">{String(s["value"])}</p>
-                      <p className="text-xs text-slate-500">Semana anterior: {String(s["previous"])}</p>
+                      <p className="font-display text-xl font-bold text-amber-100">
+                        {String(s["value"])}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Semana anterior: {String(s["previous"])}
+                      </p>
                     </div>
                   ))}
                 </div>

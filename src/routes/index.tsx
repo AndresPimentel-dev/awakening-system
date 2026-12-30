@@ -33,6 +33,9 @@ export const Route = createFileRoute("/")({
 function Index() {
   const search = Route.useSearch();
   return (
-    <AuthScreen failed={Boolean(search.error)} {...(search.error_description ? { detail: search.error_description } : {})} />
+    <AuthScreen
+      failed={Boolean(search.error)}
+      {...(search.error_description ? { detail: search.error_description } : {})}
+    />
   );
 }

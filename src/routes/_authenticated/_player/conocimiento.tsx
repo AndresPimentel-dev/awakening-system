@@ -122,10 +122,12 @@ function KnowledgePage() {
           <div className="space-y-4">
             {skills.map((s) => (
               <Link key={s.id} to="/habilidades" search={{ id: s.id }} className="block group">
-                <span className="flex justify-between text-sm mb-1 text-slate-300 group-hover:text-cyan-200">
-                  {s.name} <span className="font-mono">{s.mastery}%</span>
+                <span className="mb-1 flex items-center justify-between gap-3 text-sm text-slate-300 group-hover:text-cyan-200">
+                  <span className="min-w-0 truncate">{s.name}</span>
+                  <span className="shrink-0 font-mono text-xs">DEM {s.demonstrated_mastery}%</span>
                 </span>
-                <ProgressBar pct={s.mastery} />
+                <p className="mb-1 text-xs text-slate-500">Autoevaluación {s.mastery}%</p>
+                <ProgressBar pct={s.demonstrated_mastery} />
               </Link>
             ))}
           </div>

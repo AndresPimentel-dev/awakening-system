@@ -1,6 +1,6 @@
 // Server-only: talks to Gemini and reads/writes the player's data. Never import from components.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { z } from "zod";
+import z from "zod";
 import type { Database, Json } from "@/integrations/supabase/types";
 
 type Db = SupabaseClient<Database>;
@@ -23,7 +23,9 @@ interface Content {
 async function discoverModel(key: string): Promise<string | undefined> {
   const res = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
   if (!res.ok) return undefined;
-  const body = (await res.json()) as { models?: { name?: string; supportedGenerationMethods?: string[] }[] };
+  const body = (await res.json()) as {
+    models?: { name?: string; supportedGenerationMethods?: string[] }[];
+  };
   const usable = (body.models ?? [])
     .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
     .map((m) => (m.name ?? "").replace(/^models\//, ""))
@@ -35,7 +37,13 @@ async function discoverModel(key: string): Promise<string | undefined> {
   );
 }
 
-async function requestGemini(key: string, model: string, system: string, contents: Content[], temperature: number) {
+async function requestGemini(
+  key: string,
+  model: string,
+  system: string,
+  contents: Content[],
+  temperature: number,
+) {
   return fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": key },
@@ -49,7 +57,11 @@ async function requestGemini(key: string, model: string, system: string, content
   });
 }
 
-async function geminiText(system: string, contents: Content[], temperature: number): Promise<string> {
+async function geminiText(
+  system: string,
+  contents: Content[],
+  temperature: number,
+): Promise<string> {
   const key = process.env["GEMINI_API_KEY"];
   if (!key) throw new GameMasterError("Falta configurar GEMINI_API_KEY en el servidor.");
   let model = discoveredModel ?? process.env["GEMINI_MODEL"] ?? DEFAULT_MODEL;
@@ -64,23 +76,39 @@ async function geminiText(system: string, contents: Content[], temperature: numb
     }
   }
   if (!res.ok) {
-    console.error(`[game-master] Gemini ${res.status} (${model}):`, (await res.text()).slice(0, 500));
+    console.error(
+      `[game-master] Gemini ${res.status} (${model}):`,
+      (await res.text()).slice(0, 500),
+    );
     if (res.status === 503)
-      throw new GameMasterError("Gemini está saturado en este momento. Inténtalo de nuevo en un minuto.");
-    if (res.status === 429) throw new GameMasterError("Se alcanzó el límite de la API de Gemini. Inténtalo más tarde.");
+      throw new GameMasterError(
+        "Gemini está saturado en este momento. Inténtalo de nuevo en un minuto.",
+      );
+    if (res.status === 429)
+      throw new GameMasterError("Se alcanzó el límite de la API de Gemini. Inténtalo más tarde.");
     if (res.status === 400 || res.status === 401 || res.status === 403)
       throw new GameMasterError("La clave de Gemini no es válida o no tiene acceso al modelo.");
-    if (res.status === 404) throw new GameMasterError("El modelo de Gemini configurado no existe para esta clave.");
-    throw new GameMasterError("El Sistema no responde ahora mismo. Inténtalo de nuevo en unos minutos.");
+    if (res.status === 404)
+      throw new GameMasterError("El modelo de Gemini configurado no existe para esta clave.");
+    throw new GameMasterError(
+      "El Sistema no responde ahora mismo. Inténtalo de nuevo en unos minutos.",
+    );
   }
-  const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const body = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
   const text = (body.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-  if (!text.trim()) throw new GameMasterError("El Sistema no devolvió respuesta. Reformula tu mensaje.");
+  if (!text.trim())
+    throw new GameMasterError("El Sistema no devolvió respuesta. Reformula tu mensaje.");
   return text;
 }
 
 function parseJson(text: string): unknown {
-  const cleaned = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
   try {
     return JSON.parse(cleaned);
   } catch {
@@ -89,17 +117,32 @@ function parseJson(text: string): unknown {
 }
 
 /** Calls Gemini and only returns output that passes the schema; asks for one correction if it does not. */
-async function geminiJson<T>(schema: z.ZodType<T>, system: string, contents: Content[], temperature = 0.8): Promise<T> {
+async function geminiJson<T>(
+  schema: z.ZodType<T>,
+  system: string,
+  contents: Content[],
+  temperature = 0.8,
+): Promise<T> {
   const first = await geminiText(system, contents, temperature);
   const parsed = schema.safeParse(parseJson(first));
   if (parsed.success) return parsed.data;
-  const issues = parsed.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+  const issues = parsed.error.issues
+    .slice(0, 6)
+    .map((i) => `${i.path.join(".")}: ${i.message}`)
+    .join("; ");
   const retry = await geminiText(
     system,
     [
       ...contents,
       { role: "model", parts: [{ text: first.slice(0, 4000) }] },
-      { role: "user", parts: [{ text: `Tu respuesta no cumple el esquema (${issues}). Devuelve solo el JSON corregido.` }] },
+      {
+        role: "user",
+        parts: [
+          {
+            text: `Tu respuesta no cumple el esquema (${issues}). Devuelve solo el JSON corregido.`,
+          },
+        ],
+      },
     ],
     0.3,
   );
@@ -114,56 +157,74 @@ async function geminiJson<T>(schema: z.ZodType<T>, system: string, contents: Con
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) => z.string().trim().max(max).nullish();
 
-const missionSchema = z.object({
-  name: text(120),
-  description: text(600),
-  quest_type: z.enum(["daily", "weekly", "side", "exploration", "recovery", "boss"]),
-  difficulty: z.enum(["E", "D", "C", "B", "A", "S"]),
-  category: text(40),
-  duration_minutes: z.number().int().min(5).max(1200),
-  objectives: z.array(text(200)).min(1).max(6),
-  evidence_required: optionalText(200),
-  verification_method: z.enum(["automatic", "ai_evaluated", "self_reported"]),
-  success_criteria: z.array(text(300)).min(1).max(6),
-  metric: z.enum(["sets_today", "workouts_week", "learning_minutes_today"]).optional(),
-  target: z.number().int().min(1).max(1000000).optional(),
-  skill: optionalText(60),
-}).superRefine((mission, ctx) => {
-  if (mission.verification_method === "automatic" && (!mission.metric || !mission.target)) {
-    ctx.addIssue({ code: "custom", message: "La verificación automática requiere una métrica y una meta." });
-  }
-  if (mission.verification_method !== "automatic" && (mission.metric || mission.target)) {
-    ctx.addIssue({ code: "custom", message: "Solo las misiones automáticas pueden definir una métrica." });
-  }
-  if (mission.verification_method === "ai_evaluated" && !mission.evidence_required) {
-    ctx.addIssue({ code: "custom", message: "La evaluación por IA requiere evidencia." });
-  }
-});
+const missionSchema = z
+  .object({
+    name: text(120),
+    description: text(600),
+    quest_type: z.enum(["daily", "weekly", "side", "exploration", "recovery", "boss"]),
+    difficulty: z.enum(["E", "D", "C", "B", "A", "S"]),
+    category: text(40),
+    duration_minutes: z.number().int().min(5).max(1200),
+    objectives: z.array(text(200)).min(1).max(6),
+    evidence_required: optionalText(200),
+    verification_method: z.enum(["automatic", "ai_evaluated", "self_reported"]),
+    success_criteria: z.array(text(300)).min(1).max(6),
+    metric: z.enum(["sets_today", "workouts_week", "learning_minutes_today"]).optional(),
+    target: z.number().int().min(1).max(1000000).optional(),
+    skill: optionalText(60),
+  })
+  .superRefine((mission, ctx) => {
+    if (mission.verification_method === "automatic" && (!mission.metric || !mission.target)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "La verificación automática requiere una métrica y una meta.",
+      });
+    }
+    if (mission.verification_method !== "automatic" && (mission.metric || mission.target)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Solo las misiones automáticas pueden definir una métrica.",
+      });
+    }
+    if (mission.verification_method === "ai_evaluated" && !mission.evidence_required) {
+      ctx.addIssue({ code: "custom", message: "La evaluación por IA requiere evidencia." });
+    }
+  });
 
 const reason = text(500);
-const newSkillPayload = z.object({
-  proposal_type: z.literal("new_skill"),
-  name: text(60),
-  domain: z.enum([
-    "Carrera e Inteligencia", "Evolucion Fisica", "Conocimiento y Aprendizaje",
-    "Inteligencia Social", "Creatividad y Artes", "Pensamiento Estrategico", "Dominio de la Vida",
-  ]),
-  description: text(300),
-  next_action: text(300),
-  parent_skill: text(60),
-  unlock_level: z.number().int().min(2).max(50),
-  unlock_xp: z.number().int().min(100).max(1000000),
-  attribute_value: z.number().int().min(11).max(100),
-  prerequisite_mastery: z.number().int().min(20).max(80),
-  specialization: text(80),
-  max_level: z.number().int().min(1).max(5),
-  upgrade_xp_cost: z.number().int().min(0).max(10000),
-  effects: z.array(text(300)).max(4),
-}).superRefine((payload, ctx) => {
-  if (payload.effects.length !== payload.max_level - 1 || (payload.max_level > 1 && payload.upgrade_xp_cost < 10)) {
-    ctx.addIssue({ code: "custom", message: "Cada nivel adicional requiere coste y efecto." });
-  }
-});
+const newSkillPayload = z
+  .object({
+    proposal_type: z.literal("new_skill"),
+    name: text(60),
+    domain: z.enum([
+      "Carrera e Inteligencia",
+      "Evolucion Fisica",
+      "Conocimiento y Aprendizaje",
+      "Inteligencia Social",
+      "Creatividad y Artes",
+      "Pensamiento Estrategico",
+      "Dominio de la Vida",
+    ]),
+    description: text(300),
+    next_action: text(300),
+    parent_skill: text(60),
+    unlock_level: z.number().int().min(2).max(50),
+    unlock_xp: z.number().int().min(100).max(1000000),
+    attribute_value: z.number().int().min(11).max(100),
+    prerequisite_mastery: z.number().int().min(20).max(80),
+    specialization: text(80),
+    max_level: z.number().int().min(1).max(5),
+    upgrade_xp_cost: z.number().int().min(0).max(10000),
+    effects: z.array(text(300)).max(4),
+  })
+  .superRefine((payload, ctx) => {
+    if (
+      payload.effects.length !== payload.max_level - 1 ||
+      (payload.max_level > 1 && payload.upgrade_xp_cost < 10)
+    ) {
+      ctx.addIssue({ code: "custom", message: "Cada nivel adicional requiere coste y efecto." });
+    }
+  });
 const skillUpgradePayload = z.object({
   proposal_type: z.literal("upgrade"),
   name: text(80),
@@ -174,53 +235,80 @@ const skillUpgradePayload = z.object({
   upgrade_xp_cost: z.number().int().min(10).max(10000),
   effects: z.array(text(300)).min(1).max(1),
 });
-const branchSkillPayload = z.object({
-  name: text(60),
-  description: text(300),
-  next_action: text(300),
-  parent_skill: optionalText(60),
-  unlock_level: z.number().int().min(2).max(50),
-  unlock_xp: z.number().int().min(100).max(1000000),
-  attribute_value: z.number().int().min(11).max(100),
-  prerequisite_mastery: z.number().int().min(20).max(80),
-  max_level: z.number().int().min(1).max(5),
-  upgrade_xp_cost: z.number().int().min(0).max(10000),
-  effects: z.array(text(300)).max(4),
-}).superRefine((skill, ctx) => {
-  if (skill.effects.length !== skill.max_level - 1 || (skill.max_level > 1 && skill.upgrade_xp_cost < 10)) {
-    ctx.addIssue({ code: "custom", message: "Cada nivel adicional requiere coste y efecto." });
-  }
-});
-const skillBranchPayload = z.object({
-  proposal_type: z.literal("new_branch"),
-  name: text(80),
-  domain: newSkillPayload.shape.domain,
-  description: text(300),
-  parent_skill: text(60),
-  specialization: text(80),
-  skills: z.array(branchSkillPayload).min(2).max(3),
-}).superRefine((branch, ctx) => {
-  const known = new Set([lower(branch.parent_skill)]);
-  for (const [index, skill] of branch.skills.entries()) {
-    const key = lower(skill.name);
-    if (known.has(key)) {
-      ctx.addIssue({ code: "custom", path: ["skills", index, "name"], message: "Nombre de habilidad repetido." });
+const branchSkillPayload = z
+  .object({
+    name: text(60),
+    description: text(300),
+    next_action: text(300),
+    parent_skill: optionalText(60),
+    unlock_level: z.number().int().min(2).max(50),
+    unlock_xp: z.number().int().min(100).max(1000000),
+    attribute_value: z.number().int().min(11).max(100),
+    prerequisite_mastery: z.number().int().min(20).max(80),
+    max_level: z.number().int().min(1).max(5),
+    upgrade_xp_cost: z.number().int().min(0).max(10000),
+    effects: z.array(text(300)).max(4),
+  })
+  .superRefine((skill, ctx) => {
+    if (
+      skill.effects.length !== skill.max_level - 1 ||
+      (skill.max_level > 1 && skill.upgrade_xp_cost < 10)
+    ) {
+      ctx.addIssue({ code: "custom", message: "Cada nivel adicional requiere coste y efecto." });
     }
-    if (skill.parent_skill && !known.has(lower(skill.parent_skill))) {
-      ctx.addIssue({ code: "custom", path: ["skills", index, "parent_skill"], message: "Cada nodo debe conectar con la raíz o un nodo anterior." });
+  });
+const skillBranchPayload = z
+  .object({
+    proposal_type: z.literal("new_branch"),
+    name: text(80),
+    domain: newSkillPayload.shape.domain,
+    description: text(300),
+    parent_skill: text(60),
+    specialization: text(80),
+    skills: z.array(branchSkillPayload).min(2).max(3),
+  })
+  .superRefine((branch, ctx) => {
+    const known = new Set([lower(branch.parent_skill)]);
+    for (const [index, skill] of branch.skills.entries()) {
+      const key = lower(skill.name);
+      if (known.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["skills", index, "name"],
+          message: "Nombre de habilidad repetido.",
+        });
+      }
+      if (skill.parent_skill && !known.has(lower(skill.parent_skill))) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["skills", index, "parent_skill"],
+          message: "Cada nodo debe conectar con la raíz o un nodo anterior.",
+        });
+      }
+      known.add(key);
     }
-    known.add(key);
-  }
-});
+  });
 const recommendationSchema = z.discriminatedUnion("rec_type", [
   z.object({ rec_type: z.literal("mission"), reason, payload: missionSchema }),
   z.object({
     rec_type: z.literal("skill"),
     reason,
-    payload: z.discriminatedUnion("proposal_type", [newSkillPayload, skillUpgradePayload, skillBranchPayload]),
+    payload: z.discriminatedUnion("proposal_type", [
+      newSkillPayload,
+      skillUpgradePayload,
+      skillBranchPayload,
+    ]),
   }),
-  z.object({ rec_type: z.literal("warning"), reason, payload: z.object({ title: text(120), detail: text(600) }) }),
-  z.object({ rec_type: z.literal("discovery"), reason, payload: z.object({ name: text(80), description: text(600) }) }),
+  z.object({
+    rec_type: z.literal("warning"),
+    reason,
+    payload: z.object({ title: text(120), detail: text(600) }),
+  }),
+  z.object({
+    rec_type: z.literal("discovery"),
+    reason,
+    payload: z.object({ name: text(80), description: text(600) }),
+  }),
 ]);
 type Recommendation = z.infer<typeof recommendationSchema>;
 
@@ -253,20 +341,31 @@ const reportSchema = z.object({
 
 // ---------- Player context ----------
 
-const HIDDEN_KEYS = new Set(["user_id", "updated_at", "position_x", "position_y", "is_custom", "progress", "requirement"]);
+const HIDDEN_KEYS = new Set([
+  "user_id",
+  "updated_at",
+  "position_x",
+  "position_y",
+  "is_custom",
+  "progress",
+  "requirement",
+]);
 
 function slim(rows: Row[], keepId = false): Row[] {
   return rows.map((row) => {
     const out: Row = {};
     for (const [key, value] of Object.entries(row)) {
       if (value === null || HIDDEN_KEYS.has(key) || (key === "id" && !keepId)) continue;
-      out[key] = typeof value === "string" && value.length > 300 ? `${value.slice(0, 300)}…` : value;
+      out[key] =
+        typeof value === "string" && value.length > 300 ? `${value.slice(0, 300)}…` : value;
     }
     return out;
   });
 }
 
-async function rows(query: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<Row[]> {
+async function rows(
+  query: PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<Row[]> {
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   if (Array.isArray(data)) return data as Row[];
@@ -285,25 +384,63 @@ function within(list: Row[], key: string, from: string, to: string): Row[] {
 }
 
 function sum(list: Row[], key: string): number {
-  return list.reduce((total, row) => total + (typeof row[key] === "number" ? (row[key] as number) : 0), 0);
+  return list.reduce(
+    (total, row) => total + (typeof row[key] === "number" ? (row[key] as number) : 0),
+    0,
+  );
 }
 
 async function loadPlayer(db: Db) {
-  const [profile, goals, attributes, skills, assessments, quests, completions, workouts, learning, memories, pending, state] =
-    await Promise.all([
-      rows(db.from("profiles").select("*").limit(1)),
-      rows(db.from("goals").select("*").order("priority")),
-      rows(db.from("player_attributes").select("*").limit(1)),
-      rows(db.from("skills").select("*").order("mastery", { ascending: false }).limit(80)),
-      rows(db.from("skill_assessments").select("*").order("created_at", { ascending: false }).limit(20)),
-      rows(db.from("quests").select("*").eq("active", true).limit(60)),
-      rows(db.from("quest_completions").select("*").order("completed_at", { ascending: false }).limit(80)),
-      rows(db.from("workouts").select("*").order("workout_date", { ascending: false }).limit(30)),
-      rows(db.from("learning_sessions").select("*").order("session_date", { ascending: false }).limit(30)),
-      rows(db.from("player_memories").select("*").order("created_at", { ascending: false }).limit(60)),
-      rows(db.from("ai_recommendations").select("*").in("status", ["nuevo", "pospuesto"]).neq("rec_type", "report").limit(30)),
-      rows(db.rpc("player_state")),
-    ]);
+  const [
+    profile,
+    goals,
+    attributes,
+    skills,
+    assessments,
+    quests,
+    completions,
+    workouts,
+    learning,
+    memories,
+    pending,
+    state,
+  ] = await Promise.all([
+    rows(db.from("profiles").select("*").limit(1)),
+    rows(db.from("goals").select("*").order("priority")),
+    rows(db.from("player_attributes").select("*").limit(1)),
+    rows(db.from("skills").select("*").order("mastery", { ascending: false }).limit(80)),
+    rows(
+      db.from("skill_assessments").select("*").order("created_at", { ascending: false }).limit(20),
+    ),
+    rows(db.from("quests").select("*").eq("active", true).limit(60)),
+    rows(
+      db
+        .from("quest_completions")
+        .select("*")
+        .order("completed_at", { ascending: false })
+        .limit(80),
+    ),
+    rows(db.from("workouts").select("*").order("workout_date", { ascending: false }).limit(30)),
+    rows(
+      db
+        .from("learning_sessions")
+        .select("*")
+        .order("session_date", { ascending: false })
+        .limit(30),
+    ),
+    rows(
+      db.from("player_memories").select("*").order("created_at", { ascending: false }).limit(60),
+    ),
+    rows(
+      db
+        .from("ai_recommendations")
+        .select("*")
+        .in("status", ["nuevo", "pospuesto"])
+        .neq("rec_type", "report")
+        .limit(30),
+    ),
+    rows(db.rpc("player_state")),
+  ]);
   const questNames = new Map(quests.map((q) => [q["id"], q["name"]]));
   const context = {
     hoy: isoDay(0),
@@ -313,11 +450,17 @@ async function loadPlayer(db: Db) {
     habilidades: slim(skills),
     evaluaciones_recientes: slim(assessments),
     misiones_activas: slim(quests, true),
-    misiones_completadas_recientes: slim(completions).map((c) => ({ ...c, mision: questNames.get(c["quest_id"]) })),
+    misiones_completadas_recientes: slim(completions).map((c) => ({
+      ...c,
+      mision: questNames.get(c["quest_id"]),
+    })),
     entrenamientos_recientes: slim(workouts),
     sesiones_de_aprendizaje_recientes: slim(learning),
     memoria_del_jugador: slim(memories),
-    recomendaciones_pendientes: slim(pending).map((r) => ({ tipo: r["rec_type"], payload: r["payload"] })),
+    recomendaciones_pendientes: slim(pending).map((r) => ({
+      tipo: r["rec_type"],
+      payload: r["payload"],
+    })),
     estado: state[0] ?? {},
   };
   return { context, profile: profile[0], skills, quests, pending, completions, workouts, learning };
@@ -344,19 +487,28 @@ Cada recomendación es uno de:
 {"rec_type":"warning","reason","payload":{"title","detail"}}
 {"rec_type":"discovery","reason","payload":{"name","description"}}`;
 
-const evaluationSchema = z.object({
-  passed: z.boolean(),
-  score: z.number().int().min(0).max(100),
-  summary: text(2000),
-  criteria_results: z.array(z.object({
-    criterion: text(300),
-    met: z.boolean(),
-    explanation: text(600),
-  }).strict()).min(1).max(8),
-  correct: z.array(text(400)).max(8),
-  incorrect: z.array(text(400)).max(8),
-  improvements: z.array(text(400)).max(8),
-}).strict();
+const evaluationSchema = z
+  .object({
+    passed: z.boolean(),
+    score: z.number().int().min(0).max(100),
+    summary: text(2000),
+    criteria_results: z
+      .array(
+        z
+          .object({
+            criterion: text(300),
+            met: z.boolean(),
+            explanation: text(600),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(8),
+    correct: z.array(text(400)).max(8),
+    incorrect: z.array(text(400)).max(8),
+    improvements: z.array(text(400)).max(8),
+  })
+  .strict();
 
 type MissionEvaluation = z.infer<typeof evaluationSchema>;
 const missionEvaluationLocks = new Map<string, Promise<void>>();
@@ -364,7 +516,9 @@ const missionEvaluationLocks = new Map<string, Promise<void>>();
 async function withMissionEvaluationLock<T>(key: string, action: () => Promise<T>): Promise<T> {
   const previous = missionEvaluationLocks.get(key) ?? Promise.resolve();
   let release!: () => void;
-  const current = new Promise<void>((resolve) => { release = resolve; });
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   missionEvaluationLocks.set(key, current);
   await previous;
   try {
@@ -376,13 +530,20 @@ async function withMissionEvaluationLock<T>(key: string, action: () => Promise<T
 }
 
 function missionCriteria(value: Json): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 function missionObjectives(value: Json): string[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
-    if (item && typeof item === "object" && !Array.isArray(item) && typeof item["label"] === "string")
+    if (
+      item &&
+      typeof item === "object" &&
+      !Array.isArray(item) &&
+      typeof item["label"] === "string"
+    )
       return [item["label"]];
     return [];
   });
@@ -393,10 +554,12 @@ function storedEvaluation(row: Row): MissionEvaluation {
     passed: row["passed"] === true,
     score: typeof row["score"] === "number" ? row["score"] : 0,
     summary: typeof row["summary"] === "string" ? row["summary"] : "",
-    criteria_results: Array.isArray(row["criteria"]) ? row["criteria"] as MissionEvaluation["criteria_results"] : [],
-    correct: Array.isArray(row["correct"]) ? row["correct"] as string[] : [],
-    incorrect: Array.isArray(row["incorrect"]) ? row["incorrect"] as string[] : [],
-    improvements: Array.isArray(row["improvements"]) ? row["improvements"] as string[] : [],
+    criteria_results: Array.isArray(row["criteria"])
+      ? (row["criteria"] as MissionEvaluation["criteria_results"])
+      : [],
+    correct: Array.isArray(row["correct"]) ? (row["correct"] as string[]) : [],
+    incorrect: Array.isArray(row["incorrect"]) ? (row["incorrect"] as string[]) : [],
+    improvements: Array.isArray(row["improvements"]) ? (row["improvements"] as string[]) : [],
   };
 }
 
@@ -407,7 +570,9 @@ function systemPrompt(player: Player, task: string): string {
 // ---------- Saving ----------
 
 function clean(value: unknown): NonNullable<Json> {
-  return JSON.parse(JSON.stringify(value, (_key, v: unknown) => (v === null ? undefined : v))) as NonNullable<Json>;
+  return JSON.parse(
+    JSON.stringify(value, (_key, v: unknown) => (v === null ? undefined : v)),
+  ) as NonNullable<Json>;
 }
 
 function lower(value: unknown): string {
@@ -415,14 +580,19 @@ function lower(value: unknown): string {
 }
 
 function skillNameKey(value: unknown): string {
-  return lower(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  return lower(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
 function similarSkillName(left: unknown, right: unknown): boolean {
   const a = skillNameKey(left);
   const b = skillNameKey(right);
   if (!a || !b) return false;
-  if (a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a)))) return true;
+  if (a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a))))
+    return true;
   const aWords = new Set(a.split(" "));
   const bWords = new Set(b.split(" "));
   const overlap = [...aWords].filter((word) => bWords.has(word)).length;
@@ -438,7 +608,10 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
     if (payload?.["proposal_type"] === "upgrade") return [];
     if (payload?.["proposal_type"] === "new_branch" && Array.isArray(payload["skills"])) {
       return payload["skills"].flatMap((skill) =>
-        skill && typeof skill === "object" && !Array.isArray(skill) && typeof skill["name"] === "string"
+        skill &&
+        typeof skill === "object" &&
+        !Array.isArray(skill) &&
+        typeof skill["name"] === "string"
           ? [skill["name"]]
           : [],
       );
@@ -466,42 +639,78 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
       if (rec.payload.proposal_type === "new_skill") {
         if (player.skills.length + pendingSkillNodeCount >= 40) continue;
         if (existingSkillNames.some((name) => similarSkillName(name, rec.payload.name))) continue;
-        if (rec.payload.parent_skill && !player.skills.some((skill) => lower(skill["name"]) === lower(rec.payload.parent_skill))) continue;
+        const parentSkill = rec.payload.parent_skill;
+        if (
+          parentSkill &&
+          !player.skills.some((skill) => lower(skill["name"]) === lower(parentSkill))
+        )
+          continue;
       } else if (rec.payload.proposal_type === "new_branch") {
         if (player.skills.length + pendingSkillNodeCount + rec.payload.skills.length > 40) continue;
-        if (!player.skills.some((skill) => lower(skill["name"]) === lower(rec.payload.parent_skill))) continue;
-        if ([...player.skills.map((skill) => skill["specialization"] ?? skill["domain"]), ...pendingSkillPayloads.map((payload) => payload?.["name"])]
-          .some((name) => similarSkillName(name, rec.payload.name))) continue;
+        const parentSkill = rec.payload.parent_skill;
+        if (!player.skills.some((skill) => lower(skill["name"]) === lower(parentSkill))) continue;
+        if (
+          [
+            ...player.skills.map((skill) => skill["specialization"] ?? skill["domain"]),
+            ...pendingSkillPayloads.map((payload) => payload?.["name"]),
+          ].some((name) => similarSkillName(name, rec.payload.name))
+        )
+          continue;
         const branchNames = rec.payload.skills.map((skill) => skill.name);
-        if (branchNames.some((name, index) => branchNames.slice(0, index).some((earlier) => similarSkillName(earlier, name)))) continue;
-        if (branchNames.some((name) => existingSkillNames.some((existing) => similarSkillName(existing, name)))) continue;
+        if (
+          branchNames.some((name, index) =>
+            branchNames.slice(0, index).some((earlier) => similarSkillName(earlier, name)),
+          )
+        )
+          continue;
+        if (
+          branchNames.some((name) =>
+            existingSkillNames.some((existing) => similarSkillName(existing, name)),
+          )
+        )
+          continue;
       } else {
-        if (!player.skills.some((skill) => lower(skill["name"]) === lower(rec.payload.target_skill))) continue;
-        if (pendingUpgradeTargets.some((name) => lower(name) === lower(rec.payload.target_skill))) continue;
+        const targetSkill = rec.payload.target_skill;
+        if (!player.skills.some((skill) => lower(skill["name"]) === lower(targetSkill))) continue;
+        if (pendingUpgradeTargets.some((name) => lower(name) === lower(targetSkill))) continue;
       }
       skillProposals += 1;
       if (rec.payload.proposal_type === "new_skill") existingSkillNames.push(rec.payload.name);
-      if (rec.payload.proposal_type === "new_branch") existingSkillNames.push(...rec.payload.skills.map((skill) => skill.name));
+      if (rec.payload.proposal_type === "new_branch")
+        existingSkillNames.push(...rec.payload.skills.map((skill) => skill.name));
     }
     if (rec.rec_type !== "warning") {
       const name = lower(rec.payload.name);
       if (taken.has(name)) continue;
       taken.add(name);
     }
-    if (rec.rec_type === "skill" && rec.payload.proposal_type === "upgrade"
-      && domains.size > 0 && !domains.has(lower(rec.payload.domain))) continue;
+    if (
+      rec.rec_type === "skill" &&
+      rec.payload.proposal_type === "upgrade" &&
+      domains.size > 0 &&
+      !domains.has(lower(rec.payload.domain))
+    )
+      continue;
     out.push(rec);
   }
   return out;
 }
 
-async function saveRecommendations(userId: string, recs: { rec_type: string; reason: string | null; payload: unknown }[]): Promise<number> {
+async function saveRecommendations(
+  userId: string,
+  recs: { rec_type: string; reason: string | null; payload: unknown }[],
+): Promise<number> {
   if (recs.length === 0) return 0;
   // Players cannot write recommendations themselves, so the server stores them for the verified user.
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { error } = await supabaseAdmin
-    .from("ai_recommendations")
-    .insert(recs.map((r) => ({ user_id: userId, rec_type: r.rec_type, reason: r.reason, payload: clean(r.payload) })));
+  const { error } = await supabaseAdmin.from("ai_recommendations").insert(
+    recs.map((r) => ({
+      user_id: userId,
+      rec_type: r.rec_type,
+      reason: r.reason,
+      payload: clean(r.payload),
+    })),
+  );
   if (error) throw new Error(error.message);
   return recs.length;
 }
@@ -519,7 +728,8 @@ async function requireGenerationSlot(
   endpoint: "mission_proposals" | "evolution_report",
 ): Promise<void> {
   const { data, error } = await db.rpc("consume_game_master_rate_limit", { p_endpoint: endpoint });
-  if (error) throw new GameMasterError("No se pudo comprobar el límite de uso. Inténtalo de nuevo.");
+  if (error)
+    throw new GameMasterError("No se pudo comprobar el límite de uso. Inténtalo de nuevo.");
   const result = data as { allowed?: unknown } | null;
   if (result?.allowed !== true) {
     throw new GameMasterError("Alcanzaste el límite diario de esta función. Inténtalo mañana.");
@@ -542,7 +752,10 @@ export async function chatWithGameMaster(
       .eq("user_id", userId)
       .eq("role", "user")
       .gte("created_at", since);
-    if ((count ?? 0) >= limit) throw new GameMasterError("Alcanzaste el límite diario de mensajes con el Sistema. Vuelve mañana.");
+    if ((count ?? 0) >= limit)
+      throw new GameMasterError(
+        "Alcanzaste el límite diario de mensajes con el Sistema. Vuelve mañana.",
+      );
 
     const [player, history] = await Promise.all([
       loadPlayer(db),
@@ -564,13 +777,16 @@ export async function chatWithGameMaster(
       const role = row["role"] === "assistant" ? "model" : "user";
       const last = contents[contents.length - 1];
       if (last && last.role === role) last.parts.push({ text: body });
-      else if (role === "user" || contents.length > 0) contents.push({ role, parts: [{ text: body }] });
+      else if (role === "user" || contents.length > 0)
+        contents.push({ role, parts: [{ text: body }] });
     }
     const last = contents[contents.length - 1];
     if (last && last.role === "user") last.parts.push({ text: message });
     else contents.push({ role: "user", parts: [{ text: message }] });
 
-    const { error: saveError } = await db.from("chat_messages").insert({ role: "user", parts: [{ type: "text", text: message }] });
+    const { error: saveError } = await db
+      .from("chat_messages")
+      .insert({ role: "user", parts: [{ type: "text", text: message }] });
     if (saveError) throw new Error(saveError.message);
 
     const task = `TAREA: continúa la conversación. Devuelve {"reply": "tu respuesta", "memories": [], "recommendations": []}.
@@ -583,20 +799,27 @@ export async function chatWithGameMaster(
       .insert({ role: "assistant", parts: [{ type: "text", text: result.reply }] });
     if (replyError) throw new Error(replyError.message);
 
-    const known = new Set((player.context.memoria_del_jugador as Row[]).map((m) => lower(m["content"])));
+    const known = new Set(
+      (player.context.memoria_del_jugador as Row[]).map((m) => lower(m["content"])),
+    );
     const memories = (result.memories ?? [])
       .map((m) => memorySchema.safeParse(m))
       .flatMap((m) => (m.success && !known.has(lower(m.data.content)) ? [m.data] : []))
       .slice(0, 5);
     let savedMemories = 0;
     if (memories.length > 0) {
-      const { error } = await db.from("player_memories").insert(memories.map((m) => ({ ...m, source: "ia" })));
+      const { error } = await db
+        .from("player_memories")
+        .insert(memories.map((m) => ({ ...m, source: "ia" })));
       if (error) console.error("[game-master] memories:", error.message);
       else savedMemories = memories.length;
     }
     let savedRecs = 0;
     try {
-      savedRecs = await saveRecommendations(userId, validRecommendations(result.recommendations ?? [], player).slice(0, 3));
+      savedRecs = await saveRecommendations(
+        userId,
+        validRecommendations(result.recommendations ?? [], player).slice(0, 3),
+      );
     } catch (error) {
       console.error("[game-master] recommendations:", error);
     }
@@ -606,7 +829,10 @@ export async function chatWithGameMaster(
   }
 }
 
-export async function generateMissionProposals(db: Db, userId: string): Promise<GameMasterResult<{ recommendations: number }>> {
+export async function generateMissionProposals(
+  db: Db,
+  userId: string,
+): Promise<GameMasterResult<{ recommendations: number }>> {
   try {
     await requireGenerationSlot(db, "mission_proposals");
     const player = await loadPlayer(db);
@@ -615,7 +841,8 @@ export async function generateMissionProposals(db: Db, userId: string): Promise<
       { role: "user", parts: [{ text: "Genera mis próximas misiones y recomendaciones." }] },
     ]);
     const recs = validRecommendations(result.recommendations, player).slice(0, 5);
-    if (recs.length === 0) throw new GameMasterError("El Sistema no encontró propuestas nuevas. Inténtalo más tarde.");
+    if (recs.length === 0)
+      throw new GameMasterError("El Sistema no encontró propuestas nuevas. Inténtalo más tarde.");
     return { ok: true, recommendations: await saveRecommendations(userId, recs) };
   } catch (error) {
     return fail(error);
@@ -629,7 +856,8 @@ export async function submitAndEvaluateMissionEvidence(
   content: string,
 ): Promise<GameMasterResult<{ evaluation: MissionEvaluation; progress: Json | null }>> {
   return withMissionEvaluationLock(`${userId}:${questId}`, () =>
-    submitAndEvaluateMissionEvidenceLocked(db, userId, questId, content));
+    submitAndEvaluateMissionEvidenceLocked(db, userId, questId, content),
+  );
 }
 
 async function submitAndEvaluateMissionEvidenceLocked(
@@ -645,25 +873,29 @@ async function submitAndEvaluateMissionEvidenceLocked(
     });
     if (submitError) throw new GameMasterError(submitError.message);
     const evidenceId = (submitted as Record<string, unknown> | null)?.["evidence_id"];
-    if (typeof evidenceId !== "string") throw new GameMasterError("No se pudo registrar la evidencia.");
+    if (typeof evidenceId !== "string")
+      throw new GameMasterError("No se pudo registrar la evidencia.");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const [{ data: evidence, error: evidenceError }, { data: quest, error: questError }] = await Promise.all([
-      supabaseAdmin
-        .from("mission_evidence")
-        .select("*")
-        .eq("id", evidenceId)
-        .eq("user_id", userId)
-        .maybeSingle(),
-      supabaseAdmin
-        .from("quests")
-        .select("*")
-        .eq("id", questId)
-        .eq("user_id", userId)
-        .maybeSingle(),
-    ]);
-    if (evidenceError || !evidence) throw new GameMasterError("No se encontró la evidencia enviada.");
-    if (evidence.quest_id !== questId) throw new GameMasterError("La evidencia no pertenece a esta misión.");
+    const [{ data: evidence, error: evidenceError }, { data: quest, error: questError }] =
+      await Promise.all([
+        supabaseAdmin
+          .from("mission_evidence")
+          .select("*")
+          .eq("id", evidenceId)
+          .eq("user_id", userId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from("quests")
+          .select("*")
+          .eq("id", questId)
+          .eq("user_id", userId)
+          .maybeSingle(),
+      ]);
+    if (evidenceError || !evidence)
+      throw new GameMasterError("No se encontró la evidencia enviada.");
+    if (evidence.quest_id !== questId)
+      throw new GameMasterError("La evidencia no pertenece a esta misión.");
     if (questError || !quest || quest.verification_method !== "ai_evaluated")
       throw new GameMasterError("La misión no admite evaluación por IA.");
 
@@ -684,14 +916,19 @@ async function submitAndEvaluateMissionEvidenceLocked(
 
     const criteria = missionCriteria(quest.success_criteria);
     if (criteria.length === 0) criteria.push(...missionObjectives(quest.objectives));
-    if (criteria.length === 0) throw new GameMasterError("La misión no tiene criterios de éxito configurados.");
+    if (criteria.length === 0)
+      throw new GameMasterError("La misión no tiene criterios de éxito configurados.");
     const checkedSchema = evaluationSchema.superRefine((result, ctx) => {
       if (result.criteria_results.length !== criteria.length) {
         ctx.addIssue({ code: "custom", message: "Debe evaluarse cada criterio de la misión." });
       }
       result.criteria_results.forEach((item, index) => {
         if (item.criterion !== criteria[index]) {
-          ctx.addIssue({ code: "custom", path: ["criteria_results", index, "criterion"], message: "El criterio no coincide con el original." });
+          ctx.addIssue({
+            code: "custom",
+            path: ["criteria_results", index, "criterion"],
+            message: "El criterio no coincide con el original.",
+          });
         }
       });
     });
@@ -706,7 +943,12 @@ async function submitAndEvaluateMissionEvidenceLocked(
     const evaluation = await geminiJson(
       checkedSchema,
       system,
-      [{ role: "user", parts: [{ text: JSON.stringify({ mission, evidence: evidence.content }) }] }],
+      [
+        {
+          role: "user",
+          parts: [{ text: JSON.stringify({ mission, evidence: evidence.content }) }],
+        },
+      ],
       0.2,
     );
     const { data: currentEvidence, error: currentEvidenceError } = await supabaseAdmin
@@ -715,25 +957,34 @@ async function submitAndEvaluateMissionEvidenceLocked(
       .eq("id", evidenceId)
       .eq("user_id", userId)
       .maybeSingle();
-    if (currentEvidenceError || !currentEvidence || currentEvidence.status !== "pending" || currentEvidence.content !== evidence.content) {
+    if (
+      currentEvidenceError ||
+      !currentEvidence ||
+      currentEvidence.status !== "pending" ||
+      currentEvidence.content !== evidence.content
+    ) {
       throw new GameMasterError("La evidencia cambió durante la evaluación. Vuelve a enviarla.");
     }
-    const passed = evaluation.passed
-      && evaluation.score >= 70
-      && evaluation.criteria_results.every((criterion) => criterion.met);
-    const { data: progress, error: recordError } = await supabaseAdmin.rpc("record_mission_evaluation", {
-      p_evidence_id: evidenceId,
-      p_user: userId,
-      p_evidence_content: evidence.content,
-      p_passed: passed,
-      p_score: evaluation.score,
-      p_summary: evaluation.summary,
-      p_criteria: clean(evaluation.criteria_results),
-      p_correct: clean(evaluation.correct),
-      p_incorrect: clean(evaluation.incorrect),
-      p_improvements: clean(evaluation.improvements),
-      p_model: discoveredModel ?? process.env["GEMINI_MODEL"] ?? DEFAULT_MODEL,
-    });
+    const passed =
+      evaluation.passed &&
+      evaluation.score >= 70 &&
+      evaluation.criteria_results.every((criterion) => criterion.met);
+    const { data: progress, error: recordError } = await supabaseAdmin.rpc(
+      "record_mission_evaluation",
+      {
+        p_evidence_id: evidenceId,
+        p_user: userId,
+        p_evidence_content: evidence.content,
+        p_passed: passed,
+        p_score: evaluation.score,
+        p_summary: evaluation.summary,
+        p_criteria: clean(evaluation.criteria_results),
+        p_correct: clean(evaluation.correct),
+        p_incorrect: clean(evaluation.incorrect),
+        p_improvements: clean(evaluation.improvements),
+        p_model: discoveredModel ?? process.env["GEMINI_MODEL"] ?? DEFAULT_MODEL,
+      },
+    );
     if (recordError) {
       const persisted = await loadExisting();
       if (persisted) return { ok: true, evaluation: persisted, progress: null };
@@ -745,7 +996,10 @@ async function submitAndEvaluateMissionEvidenceLocked(
   }
 }
 
-export async function generateEvolutionReport(db: Db, userId: string): Promise<GameMasterResult<{ headline: string }>> {
+export async function generateEvolutionReport(
+  db: Db,
+  userId: string,
+): Promise<GameMasterResult<{ headline: string }>> {
   try {
     await requireGenerationSlot(db, "evolution_report");
     const player = await loadPlayer(db);
@@ -769,18 +1023,28 @@ export async function generateEvolutionReport(db: Db, userId: string): Promise<G
     const task = `TAREA: escribe el informe de evolución semanal (${from} a ${to}) y actualiza el resumen de memoria del jugador.
 Cifras de la semana frente a la anterior: ${JSON.stringify(stats)}.
 Devuelve {"headline","facts":[hechos comprobables en los datos],"analysis":[tu lectura: debilidades, estancamiento, potencial],"suggestions":[qué hacer y qué aprender después, y por qué],"memory_summary":{"enfoque","hechos":[],"estimaciones":[],"preferencias":[],"limites":[],"proximos_pasos":[]}}.`;
-    const result = await geminiJson(reportSchema, systemPrompt(player, task), [
-      { role: "user", parts: [{ text: "Genera mi informe semanal." }] },
-    ], 0.6);
+    const result = await geminiJson(
+      reportSchema,
+      systemPrompt(player, task),
+      [{ role: "user", parts: [{ text: "Genera mi informe semanal." }] }],
+      0.6,
+    );
     const { memory_summary, ...report } = result;
     await saveRecommendations(userId, [
-      { rec_type: "report", reason: report.headline, payload: { period_start: from, period_end: to, stats, ...report } },
+      {
+        rec_type: "report",
+        reason: report.headline,
+        payload: { period_start: from, period_end: to, stats, ...report },
+      },
     ]);
     const profileId = player.profile?.["id"];
     if (typeof profileId === "string") {
       const { error } = await db
         .from("profiles")
-        .update({ memory_summary: clean(memory_summary), memory_updated_at: new Date().toISOString() })
+        .update({
+          memory_summary: clean(memory_summary),
+          memory_updated_at: new Date().toISOString(),
+        })
         .eq("id", profileId);
       if (error) console.error("[game-master] memory summary:", error.message);
     }

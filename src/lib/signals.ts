@@ -52,26 +52,19 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86_400_000);
 }
 
-export const UNLOCK_MASTERY = 20;
-
 export type SkillStatus = "bloqueada" | "disponible" | "activa" | "oxidada" | "dominada";
+const SELF_ASSESSMENT_PRACTICE_THRESHOLD = 20;
 
-export function skillStatus(
-  skill: Skill,
-  skills: Skill[],
-  prereqs: SkillPrereq[],
-  today: string,
-): SkillStatus {
-  const blocked = prereqs.some(
-    (p) =>
-      p.skill_id === skill.id &&
-      (skills.find((s) => s.id === p.prerequisite_id)?.mastery ?? 100) < UNLOCK_MASTERY,
-  );
-  if (blocked && skill.mastery < 10) return "bloqueada";
+export function skillStatus(skill: Skill, today: string): SkillStatus {
+  if (skill.unlocked_at === null) return "bloqueada";
   const idle = skill.last_practice_date ? daysBetween(skill.last_practice_date, today) : null;
-  if (idle !== null && skill.mastery >= UNLOCK_MASTERY && readiness(skill) < skill.mastery * 0.5)
+  if (
+    idle !== null &&
+    skill.mastery >= SELF_ASSESSMENT_PRACTICE_THRESHOLD &&
+    readiness(skill) < skill.mastery * 0.5
+  )
     return "oxidada";
-  if (skill.mastery >= 80) return "dominada";
+  if (skill.demonstrated_mastery >= 80) return "dominada";
   return idle !== null && idle <= 14 ? "activa" : "disponible";
 }
 
@@ -239,7 +232,7 @@ export function findSignals(s: Snapshot): Signal[] {
       to: "/conocimiento",
     });
   const rusty = s.skills
-    .filter((k) => skillStatus(k, s.skills, s.prereqs, today) === "oxidada")
+    .filter((k) => skillStatus(k, today) === "oxidada")
     .sort((a, b) => b.mastery - a.mastery)[0];
   if (rusty)
     signals.push({
@@ -274,18 +267,20 @@ export function findSignals(s: Snapshot): Signal[] {
       to: "/misiones",
     });
   for (const k of s.skills) {
-    if (skillStatus(k, s.skills, s.prereqs, today) !== "bloqueada") continue;
+    if (skillStatus(k, today) !== "bloqueada") continue;
     const gate = s.prereqs
       .filter((p) => p.skill_id === k.id)
       .map((p) => s.skills.find((x) => x.id === p.prerequisite_id))
-      .filter((x): x is Skill => x !== undefined && x.mastery < UNLOCK_MASTERY);
+      .filter(
+        (x): x is Skill => x !== undefined && x.demonstrated_mastery < k.prerequisite_mastery,
+      );
     const only = gate[0];
-    if (gate.length === 1 && only && only.mastery >= UNLOCK_MASTERY / 2) {
+    if (gate.length === 1 && only && only.demonstrated_mastery >= k.prerequisite_mastery / 2) {
       signals.push({
         id: `desbloqueo-${k.id}`,
         tone: "oportunidad",
         title: `${k.name} está cerca de abrirse`,
-        detail: `Lleva ${only.name} del ${only.mastery}% al ${UNLOCK_MASTERY}%.`,
+        detail: `Lleva ${only.name} del ${only.demonstrated_mastery}% al ${k.prerequisite_mastery}% de dominio demostrado.`,
         to: "/habilidades",
         skillId: only.id,
       });

@@ -105,16 +105,30 @@ function QuestsPage() {
       <section className="mb-5 grid gap-4 rounded-xl border border-amber-200/15 bg-[linear-gradient(120deg,rgba(174,147,77,.1),rgba(10,17,13,.5)_48%)] p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
         <div>
           <p className="hud-label text-amber-200/70">Registro de campaña</p>
-          <p className="mt-1 font-display text-lg font-semibold text-slate-100">{QUEST_TYPE_META[type]?.label ?? "Misiones"}</p>
+          <p className="mt-1 font-display text-lg font-semibold text-slate-100">
+            {QUEST_TYPE_META[type]?.label ?? "Misiones"}
+          </p>
         </div>
         <dl className="grid grid-cols-3 divide-x divide-amber-100/10 text-center sm:min-w-[330px]">
-          <div className="px-3"><dt className="hud-label">En curso</dt><dd className="mt-1 font-mono text-lg text-emerald-200">{waitingCount}</dd></div>
-          <div className="px-3"><dt className="hud-label">Completadas</dt><dd className="mt-1 font-mono text-lg text-amber-100">{completedCount}</dd></div>
-          <div className="px-3"><dt className="hud-label">Total</dt><dd className="mt-1 font-mono text-lg text-slate-100">{quests.length}</dd></div>
+          <div className="px-3">
+            <dt className="hud-label">En curso</dt>
+            <dd className="mt-1 font-mono text-lg text-emerald-200">{waitingCount}</dd>
+          </div>
+          <div className="px-3">
+            <dt className="hud-label">Completadas</dt>
+            <dd className="mt-1 font-mono text-lg text-amber-100">{completedCount}</dd>
+          </div>
+          <div className="px-3">
+            <dt className="hud-label">Total</dt>
+            <dd className="mt-1 font-mono text-lg text-slate-100">{quests.length}</dd>
+          </div>
         </dl>
       </section>
 
-      <nav aria-label="Tipo de misión" className="mb-5 flex gap-1 overflow-x-auto border-b border-amber-100/15 pb-1">
+      <nav
+        aria-label="Tipo de misión"
+        className="mb-5 flex gap-1 overflow-x-auto border-b border-amber-100/15 pb-1"
+      >
         {TYPE_OPTIONS.map((option) => (
           <Link
             key={option.value}
@@ -150,119 +164,147 @@ function QuestsPage() {
                 : quest.verification_method === "automatic"
                   ? "bg-teal-300"
                   : "bg-slate-600";
-            const criteria = quest.success_criteria.length > 0
-              ? quest.success_criteria
-              : quest.objectives.map((objective) => objective.label);
+            const criteria =
+              quest.success_criteria.length > 0
+                ? quest.success_criteria
+                : quest.objectives.map((objective) => objective.label);
             return (
               <Panel
                 key={quest.id}
                 className={`overflow-hidden rounded-xl p-0 transition-all duration-200 hover:border-amber-100/25 ${quest.active ? "" : "opacity-55"}`}
               >
                 <div className="flex min-h-full">
-                <span aria-hidden className={`w-1 shrink-0 ${railTone}`} />
-                <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="mt-0.5 font-mono text-[10px] text-slate-600">{String(index + 1).padStart(2, "0")}</span>
-                  <h2 className="min-w-0 font-display text-lg font-semibold text-slate-100">
-                    {quest.name}
-                  </h2>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded border px-2 font-display font-bold ${DIFFICULTY_META[quest.difficulty] ?? ""}`}
-                    title={`Dificultad ${quest.difficulty}`}
-                  >
-                    {quest.difficulty}
-                  </span>
-                </div>
-                {quest.description && <p className="text-sm text-slate-400">{quest.description}</p>}
-                <p className={quest.verification_method === "ai_evaluated" ? "text-xs text-amber-200" : "text-xs text-emerald-200"}>{verificationLabels[quest.verification_method]}</p>
-                {criteria.length > 0 && (
-                  <div className="space-y-1 text-xs text-slate-400">
-                    <p className="hud-label">Criterios de éxito</p>
-                    {criteria.map((criterion) => <p key={criterion}>· {criterion}</p>)}
-                  </div>
-                )}
-                <ul className="space-y-1 text-sm text-slate-300">
-                  {quest.objectives.map((o) => (
-                    <li key={o.label}>· {o.label}</li>
-                  ))}
-                </ul>
-                {quest.requirement?.metric && !isDone && (
-                  <p className="text-xs text-emerald-200">
-                    El Sistema lo verifica: {data.state.metrics[quest.requirement.metric] ?? 0} de{" "}
-                    {quest.requirement.target} {REQUIREMENT_META[quest.requirement.metric]?.label}
-                  </p>
-                )}
-                {verification.evaluations.find((evaluation) => evaluation.quest_id === quest.id) && (() => {
-                  const evaluation = verification.evaluations.find((item) => item.quest_id === quest.id)!;
-                  return (
-                    <div className="space-y-2 border-l-2 border-amber-200/30 pl-3 text-xs text-slate-300">
-                      <p className={evaluation.passed ? "text-emerald-300" : "text-amber-200"}>
-                        Intento evaluado · {evaluation.score}/100 · {evaluation.passed ? "Aprobado" : "Necesita mejoras"}
-                      </p>
-                      <p>{evaluation.summary}</p>
-                      {evaluation.criteria.map((item) => (
-                        <p key={item.criterion}>
-                          {item.met ? "Cumplido" : "Pendiente"}: {item.criterion} · {item.explanation}
-                        </p>
-                      ))}
-                      {!evaluation.passed && evaluation.improvements.map((item) => <p key={item}>Siguiente paso: {item}</p>)}
+                  <span aria-hidden className={`w-1 shrink-0 ${railTone}`} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="mt-0.5 font-mono text-[10px] text-slate-600">
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
+                        <h2 className="min-w-0 font-display text-lg font-semibold text-slate-100">
+                          {quest.name}
+                        </h2>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded border px-2 font-display font-bold ${DIFFICULTY_META[quest.difficulty] ?? ""}`}
+                        title={`Dificultad ${quest.difficulty}`}
+                      >
+                        {quest.difficulty}
+                      </span>
                     </div>
-                  );
-                })()}
-                <div className="mt-auto flex items-center justify-between gap-3 pt-2">
-                  <span className="font-mono text-xs text-amber-200">
-                    +{quest.xp_reward} XP
-                    {quest.duration_minutes > 0 && ` · ${quest.duration_minutes} min`}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      className="p-2 text-slate-400 hover:text-emerald-200"
-                      aria-label={`${quest.active ? "Pausar" : "Reanudar"} ${quest.name}`}
-                      disabled={change.isPending}
-                      onClick={() => change.mutate({ quest, action: "toggle" })}
+                    {quest.description && (
+                      <p className="text-sm text-slate-400">{quest.description}</p>
+                    )}
+                    <p
+                      className={
+                        quest.verification_method === "ai_evaluated"
+                          ? "text-xs text-amber-200"
+                          : "text-xs text-emerald-200"
+                      }
                     >
-                      {quest.active ? <Pause size={16} /> : <Play size={16} />}
-                    </button>
-                    {!quest.is_system && (
-                      <button
-                        className="p-2 text-slate-400 hover:text-rose-300"
-                        aria-label={`Eliminar ${quest.name}`}
-                        disabled={change.isPending}
-                        onClick={() => {
-                          if (window.confirm(`¿Eliminar la misión "${quest.name}"?`))
-                            change.mutate({ quest, action: "delete" });
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      {verificationLabels[quest.verification_method]}
+                    </p>
+                    {criteria.length > 0 && (
+                      <div className="space-y-1 text-xs text-slate-400">
+                        <p className="hud-label">Criterios de éxito</p>
+                        {criteria.map((criterion) => (
+                          <p key={criterion}>· {criterion}</p>
+                        ))}
+                      </div>
                     )}
-                    {isDone ? (
-                      <StatusPill tone="emerald">
-                        <Check size={12} /> Completada
-                      </StatusPill>
-                    ) : quest.active && !quest.accepted_at ? (
-                      <button
-                        className="btn-system px-3 py-1.5 text-sm"
-                        disabled={change.isPending}
-                        onClick={() => change.mutate({ quest, action: "accept" })}
-                      >
-                        {quest.requirement?.reveal ? "Revelar" : "Aceptar"}
-                      </button>
-                    ) : quest.active ? (
-                      <button
-                        className="btn-system px-3 py-1.5 text-sm"
-                        onClick={() => setActive(quest)}
-                      >
-                        Completar
-                      </button>
-                    ) : (
-                      <StatusPill tone="slate">En pausa</StatusPill>
+                    <ul className="space-y-1 text-sm text-slate-300">
+                      {quest.objectives.map((o) => (
+                        <li key={o.label}>· {o.label}</li>
+                      ))}
+                    </ul>
+                    {quest.requirement?.metric && !isDone && (
+                      <p className="text-xs text-emerald-200">
+                        El Sistema lo verifica: {data.state.metrics[quest.requirement.metric] ?? 0}{" "}
+                        de {quest.requirement.target}{" "}
+                        {REQUIREMENT_META[quest.requirement.metric]?.label}
+                      </p>
                     )}
+                    {verification.evaluations.find(
+                      (evaluation) => evaluation.quest_id === quest.id,
+                    ) &&
+                      (() => {
+                        const evaluation = verification.evaluations.find(
+                          (item) => item.quest_id === quest.id,
+                        )!;
+                        return (
+                          <div className="space-y-2 border-l-2 border-amber-200/30 pl-3 text-xs text-slate-300">
+                            <p
+                              className={evaluation.passed ? "text-emerald-300" : "text-amber-200"}
+                            >
+                              Intento evaluado · {evaluation.score}/100 ·{" "}
+                              {evaluation.passed ? "Aprobado" : "Necesita mejoras"}
+                            </p>
+                            <p>{evaluation.summary}</p>
+                            {evaluation.criteria.map((item) => (
+                              <p key={item.criterion}>
+                                {item.met ? "Cumplido" : "Pendiente"}: {item.criterion} ·{" "}
+                                {item.explanation}
+                              </p>
+                            ))}
+                            {!evaluation.passed &&
+                              evaluation.improvements.map((item) => (
+                                <p key={item}>Siguiente paso: {item}</p>
+                              ))}
+                          </div>
+                        );
+                      })()}
+                    <div className="mt-auto flex items-center justify-between gap-3 pt-2">
+                      <span className="font-mono text-xs text-amber-200">
+                        +{quest.xp_reward} XP
+                        {quest.duration_minutes > 0 && ` · ${quest.duration_minutes} min`}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          className="p-2 text-slate-400 hover:text-emerald-200"
+                          aria-label={`${quest.active ? "Pausar" : "Reanudar"} ${quest.name}`}
+                          disabled={change.isPending}
+                          onClick={() => change.mutate({ quest, action: "toggle" })}
+                        >
+                          {quest.active ? <Pause size={16} /> : <Play size={16} />}
+                        </button>
+                        {!quest.is_system && (
+                          <button
+                            className="p-2 text-slate-400 hover:text-rose-300"
+                            aria-label={`Eliminar ${quest.name}`}
+                            disabled={change.isPending}
+                            onClick={() => {
+                              if (window.confirm(`¿Eliminar la misión "${quest.name}"?`))
+                                change.mutate({ quest, action: "delete" });
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                        {isDone ? (
+                          <StatusPill tone="emerald">
+                            <Check size={12} /> Completada
+                          </StatusPill>
+                        ) : quest.active && !quest.accepted_at ? (
+                          <button
+                            className="btn-system px-3 py-1.5 text-sm"
+                            disabled={change.isPending}
+                            onClick={() => change.mutate({ quest, action: "accept" })}
+                          >
+                            {quest.requirement?.reveal ? "Revelar" : "Aceptar"}
+                          </button>
+                        ) : quest.active ? (
+                          <button
+                            className="btn-system px-3 py-1.5 text-sm"
+                            onClick={() => setActive(quest)}
+                          >
+                            Completar
+                          </button>
+                        ) : (
+                          <StatusPill tone="slate">En pausa</StatusPill>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                </div>
                 </div>
               </Panel>
             );
@@ -275,12 +317,18 @@ function QuestsPage() {
         onClose={() => setActive(null)}
         title={active?.name ?? "Completar misión"}
       >
-        {active && (
-          active.verification_method === "ai_evaluated" ? (
+        {active &&
+          (active.verification_method === "ai_evaluated" ? (
             <EvidenceSubmissionForm
               quest={active}
-              pendingEvidence={verification.evidence.find((item) => item.quest_id === active.id && item.status === "pending")?.content ?? ""}
-              savedEvaluation={verification.evaluations.find((item) => item.quest_id === active.id) ?? null}
+              pendingEvidence={
+                verification.evidence.find(
+                  (item) => item.quest_id === active.id && item.status === "pending",
+                )?.content ?? ""
+              }
+              savedEvaluation={
+                verification.evaluations.find((item) => item.quest_id === active.id) ?? null
+              }
               onDone={async (result) => {
                 await refresh();
                 setActive(null);
@@ -299,8 +347,7 @@ function QuestsPage() {
               }}
               onProgress={refresh}
             />
-          )
-        )}
+          ))}
       </Modal>
       <Modal open={creating} onClose={() => setCreating(false)} title="Nueva misión" wide>
         <QuestForm
@@ -354,21 +401,27 @@ function EvidenceSubmissionForm({
       };
       setFeedback(next);
       await onProgress();
-      if (next.passed && result.progress) await onDone(result.progress as unknown as ProgressResult);
+      if (next.passed && result.progress)
+        await onDone(result.progress as unknown as ProgressResult);
     },
   });
-  const criteria = quest.success_criteria.length > 0
-    ? quest.success_criteria
-    : quest.objectives.map((objective) => objective.label);
-  const displayed = feedback ?? (savedEvaluation ? {
-    passed: savedEvaluation.passed,
-    score: savedEvaluation.score,
-    summary: savedEvaluation.summary,
-    criteria: savedEvaluation.criteria,
-    correct: savedEvaluation.correct,
-    incorrect: savedEvaluation.incorrect,
-    improvements: savedEvaluation.improvements,
-  } : null);
+  const criteria =
+    quest.success_criteria.length > 0
+      ? quest.success_criteria
+      : quest.objectives.map((objective) => objective.label);
+  const displayed =
+    feedback ??
+    (savedEvaluation
+      ? {
+          passed: savedEvaluation.passed,
+          score: savedEvaluation.score,
+          summary: savedEvaluation.summary,
+          criteria: savedEvaluation.criteria,
+          correct: savedEvaluation.correct,
+          incorrect: savedEvaluation.incorrect,
+          improvements: savedEvaluation.improvements,
+        }
+      : null);
 
   return (
     <form
@@ -378,9 +431,13 @@ function EvidenceSubmissionForm({
         mutation.mutate(evidence.trim());
       }}
     >
-      <p className="text-sm text-slate-300">{quest.evidence_required ?? "Describe con detalle qué hiciste y qué resultado obtuviste."}</p>
+      <p className="text-sm text-slate-300">
+        {quest.evidence_required ?? "Describe con detalle qué hiciste y qué resultado obtuviste."}
+      </p>
       <ul className="space-y-1 text-sm text-slate-300">
-        {criteria.map((criterion) => <li key={criterion}>· {criterion}</li>)}
+        {criteria.map((criterion) => (
+          <li key={criterion}>· {criterion}</li>
+        ))}
       </ul>
       <Field label="Tu evidencia">
         {(id) => (
@@ -395,12 +452,15 @@ function EvidenceSubmissionForm({
           />
         )}
       </Field>
-      {mutation.isError && <ErrorText>No se pudo enviar la evidencia. Inténtalo de nuevo.</ErrorText>}
+      {mutation.isError && (
+        <ErrorText>No se pudo enviar la evidencia. Inténtalo de nuevo.</ErrorText>
+      )}
       {mutation.data && !mutation.data.ok && <ErrorText>{mutation.data.error}</ErrorText>}
       {displayed && (
         <div className="space-y-2 border-t border-amber-100/20 pt-4 text-sm">
           <p className={displayed.passed ? "text-emerald-300" : "text-amber-200"}>
-            {displayed.passed ? "Misión aprobada" : "La evidencia necesita mejoras"} · {displayed.score}/100
+            {displayed.passed ? "Misión aprobada" : "La evidencia necesita mejoras"} ·{" "}
+            {displayed.score}/100
           </p>
           <p className="text-slate-300">{displayed.summary}</p>
           {displayed.criteria.map((item) => (
@@ -408,9 +468,21 @@ function EvidenceSubmissionForm({
               {item.met ? "Cumplido" : "Pendiente"}: {item.criterion} · {item.explanation}
             </p>
           ))}
-          {displayed.correct.map((item) => <p key={item} className="text-emerald-200">Acierto: {item}</p>)}
-          {displayed.incorrect.map((item) => <p key={item} className="text-rose-200">Por corregir: {item}</p>)}
-          {displayed.improvements.map((item) => <p key={item} className="text-emerald-100">Siguiente paso: {item}</p>)}
+          {displayed.correct.map((item) => (
+            <p key={item} className="text-emerald-200">
+              Acierto: {item}
+            </p>
+          ))}
+          {displayed.incorrect.map((item) => (
+            <p key={item} className="text-rose-200">
+              Por corregir: {item}
+            </p>
+          ))}
+          {displayed.improvements.map((item) => (
+            <p key={item} className="text-emerald-100">
+              Siguiente paso: {item}
+            </p>
+          ))}
         </div>
       )}
       {!displayed?.passed && (

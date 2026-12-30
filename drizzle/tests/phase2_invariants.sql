@@ -64,6 +64,25 @@ BEGIN
   END IF;
 END;
 $$;
+INSERT INTO public.skills (user_id, name, domain, description, is_custom)
+VALUES (auth.uid(), 'Manual mission skill', 'Carrera e Inteligencia', 'Self-declared mission target', true);
+DO $$
+DECLARE v_quest uuid; v_skill uuid;
+BEGIN
+  SELECT id INTO v_skill FROM public.skills
+    WHERE user_id = auth.uid() AND name = 'Manual mission skill';
+  INSERT INTO public.quests (user_id, name, quest_type, difficulty, category, xp_reward, objectives,
+    accepted_at, source, verification_method, success_criteria, skill_id)
+  VALUES (auth.uid(), 'Self-declared linked mission', 'side', 'D', 'general', 50, '[]'::jsonb,
+    now(), 'player', 'self_reported', '[]'::jsonb, v_skill)
+  RETURNING id INTO v_quest;
+  PERFORM public.complete_quest(v_quest, 'Self-declared completion');
+  IF (SELECT demonstrated_mastery FROM public.skills WHERE id = v_skill) <> 0
+    OR (SELECT verification FROM public.quest_completions WHERE quest_id = v_quest) <> 'self_reported' THEN
+    RAISE EXCEPTION 'A self-declared linked mission advanced demonstrated mastery';
+  END IF;
+END;
+$$;
 RESET ROLE;
 RESET ROLE;
 DO $$
@@ -192,7 +211,7 @@ SET ROLE service_role;
 DO $$
 DECLARE v_user uuid := '10000000-0000-4000-8000-000000000003'; v_evidence uuid; v_rejected boolean := false;
 BEGIN
-  SELECT id INTO v_evidence FROM public.mission_evidence e JOIN public.quests q ON q.id = e.quest_id
+  SELECT e.id INTO v_evidence FROM public.mission_evidence e JOIN public.quests q ON q.id = e.quest_id
     WHERE q.user_id = v_user AND q.name = 'Stale evidence guard';
   BEGIN
     PERFORM public.record_mission_evaluation(v_evidence, v_user, 'Different content evaluated by Gemini', true, 90,
@@ -210,10 +229,14 @@ RESET ROLE;
 -- XP and attribute gains synchronize newly accepted skill prerequisites without a practice-only trigger.
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004', false);
 SET ROLE authenticated;
-UPDATE public.player_attributes SET intellect = 100, attribute_xp = '{"intellect":100000}'::jsonb
-WHERE user_id = auth.uid();
 DO $$
 BEGIN
+  BEGIN
+    UPDATE public.player_attributes SET intellect = 100, attribute_xp = '{"intellect":100000}'::jsonb
+    WHERE user_id = auth.uid();
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
   IF (SELECT intellect FROM public.player_attributes WHERE user_id = auth.uid()) <> 10
     OR (SELECT attribute_xp FROM public.player_attributes WHERE user_id = auth.uid()) <> '{}'::jsonb THEN
     RAISE EXCEPTION 'Client modified progression attributes or their XP ledger directly';
@@ -222,11 +245,13 @@ END;
 $$;
 INSERT INTO public.skills (user_id, name, domain, description, is_custom, mastery)
 VALUES (auth.uid(), 'Unlock parent', 'Carrera e Inteligencia', 'Root', true, 0);
-UPDATE public.skills SET mastery = 100 WHERE user_id = auth.uid() AND name = 'Unlock parent';
+UPDATE public.skills SET mastery = 100, demonstrated_mastery = 100
+WHERE user_id = auth.uid() AND name = 'Unlock parent';
 DO $$
 BEGIN
-  IF (SELECT mastery FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock parent') <> 0 THEN
-    RAISE EXCEPTION 'Client modified skill mastery directly';
+  IF (SELECT mastery FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock parent') <> 0
+    OR (SELECT demonstrated_mastery FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock parent') <> 0 THEN
+    RAISE EXCEPTION 'Client modified self-assessed or demonstrated mastery directly';
   END IF;
 END;
 $$;
@@ -238,29 +263,104 @@ SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004
 SET ROLE authenticated;
 SELECT public.accept_ai_skill_recommendation(id) FROM public.ai_recommendations
 WHERE user_id = auth.uid() AND rec_type = 'skill';
+SELECT public.log_skill_assessment(
+  (SELECT id FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock parent'), 100, 'alta', NULL
+);
+DO $$
+BEGIN
+  IF (SELECT mastery FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock parent') <> 100
+    OR (SELECT demonstrated_mastery FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock parent') <> 0
+    OR (SELECT unlocked_at FROM public.skills WHERE user_id = auth.uid() AND name = 'Unlock child') IS NOT NULL THEN
+    RAISE EXCEPTION 'Self-assessment bypassed demonstrated mastery';
+  END IF;
+END;
+$$;
 RESET ROLE;
-UPDATE public.skills SET mastery = 50
-WHERE user_id = '10000000-0000-4000-8000-000000000004' AND name = 'Unlock parent';
 SELECT public.grant_xp('10000000-0000-4000-8000-000000000004', 100, 'test', 'Unlock test', 'intellect');
 DO $$
 BEGIN
   IF (SELECT unlocked_at FROM public.skills
-      WHERE user_id = '10000000-0000-4000-8000-000000000004' AND name = 'Unlock child') IS NULL THEN
-    RAISE EXCEPTION 'XP and attribute reward did not synchronize the skill unlock';
+      WHERE user_id = '10000000-0000-4000-8000-000000000004' AND name = 'Unlock child') IS NOT NULL THEN
+    RAISE EXCEPTION 'XP and self-assessment bypassed the evidence requirement';
   END IF;
 END;
 $$;
+
+INSERT INTO public.quests (user_id, name, quest_type, difficulty, category, xp_reward, objectives,
+  accepted_at, source, verification_method, success_criteria, evidence_required, skill_id)
+SELECT '10000000-0000-4000-8000-000000000004', mission.name, 'side', 'D', 'general', 0, '[]'::jsonb,
+  now(), 'ai', 'ai_evaluated', '["Demonstrate the prerequisite skill"]'::jsonb, 'Evidence text', s.id
+FROM public.skills AS s
+CROSS JOIN (VALUES
+  ('Verified skill evidence one'),
+  ('Verified skill evidence two'),
+  ('Rejected skill evidence')
+) AS mission(name)
+WHERE s.user_id = '10000000-0000-4000-8000-000000000004' AND s.name = 'Unlock parent';
+INSERT INTO public.mission_evidence (user_id, quest_id, period_key, attempt, content)
+SELECT user_id, id, 'once', 1, 'Evidence demonstrates the prerequisite skill in a verifiable way.'
+FROM public.quests
+WHERE user_id = '10000000-0000-4000-8000-000000000004'
+  AND name IN ('Verified skill evidence one', 'Verified skill evidence two', 'Rejected skill evidence');
+SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004', false);
+SET ROLE authenticated;
+UPDATE public.quests SET skill_id = NULL
+WHERE user_id = auth.uid() AND name = 'Verified skill evidence one';
+DO $$
+BEGIN
+  IF (SELECT s.name FROM public.quests AS q JOIN public.skills AS s ON s.id = q.skill_id
+      WHERE q.user_id = auth.uid() AND q.name = 'Verified skill evidence one')
+      IS DISTINCT FROM 'Unlock parent' THEN
+    RAISE EXCEPTION 'Client reassigned a verified mission to a different skill';
+  END IF;
+END;
+$$;
+RESET ROLE;
+SET ROLE service_role;
+DO $$
+DECLARE
+  v_user uuid := '10000000-0000-4000-8000-000000000004';
+  v_evidence uuid;
+  v_content text;
+  v_name text;
+BEGIN
+  FOR v_evidence, v_content, v_name IN
+    SELECT e.id, e.content, q.name
+    FROM public.mission_evidence AS e
+    JOIN public.quests AS q ON q.id = e.quest_id
+    WHERE q.user_id = v_user
+      AND q.name IN ('Verified skill evidence one', 'Verified skill evidence two', 'Rejected skill evidence')
+    ORDER BY q.name
+  LOOP
+    PERFORM public.record_mission_evaluation(v_evidence, v_user, v_content,
+      v_name <> 'Rejected skill evidence', 90, 'Evaluated evidence',
+      '[{"criterion":"Demonstrate the prerequisite skill","met":true,"explanation":"Verified"}]'::jsonb,
+      '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'test-model');
+  END LOOP;
+  IF (SELECT demonstrated_mastery FROM public.skills
+      WHERE user_id = v_user AND name = 'Unlock parent') <> 50
+    OR (SELECT unlocked_at FROM public.skills
+      WHERE user_id = v_user AND name = 'Unlock child') IS NULL THEN
+    RAISE EXCEPTION 'Passed linked evidence did not advance mastery and unlock the child';
+  END IF;
+END;
+$$;
+RESET ROLE;
 
 INSERT INTO public.ai_recommendations (user_id, rec_type, reason, payload)
 VALUES ('10000000-0000-4000-8000-000000000004', 'skill', 'Test upgrade',
   '{"proposal_type":"upgrade","name":"Unlock parent level 2","domain":"Carrera e Inteligencia","description":"Expand the existing skill","next_action":"Use the new technique","target_skill":"Unlock parent","upgrade_xp_cost":10,"effects":["Unlocks the advanced technique"]}');
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000004', false);
 SET ROLE authenticated;
-UPDATE public.ai_recommendations
-SET status = 'aceptado', payload = payload || '{"unlock_level":1,"unlock_xp":0}'::jsonb
-WHERE user_id = auth.uid() AND rec_type = 'skill' AND reason = 'Test upgrade';
 DO $$
 BEGIN
+  BEGIN
+    UPDATE public.ai_recommendations
+    SET status = 'aceptado', payload = payload || '{"unlock_level":1,"unlock_xp":0}'::jsonb
+    WHERE user_id = auth.uid() AND rec_type = 'skill' AND reason = 'Test upgrade';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
   IF (SELECT status FROM public.ai_recommendations
       WHERE user_id = auth.uid() AND reason = 'Test upgrade') <> 'nuevo'
     OR (SELECT payload ->> 'unlock_level' FROM public.ai_recommendations
@@ -292,7 +392,7 @@ BEGIN
     OR (SELECT count(*) FROM public.skill_upgrade_purchases
       WHERE user_id = '10000000-0000-4000-8000-000000000004') <> 1
     OR (SELECT sum(amount) FROM public.xp_transactions
-      WHERE user_id = '10000000-0000-4000-8000-000000000004') <> 100 THEN
+      WHERE user_id = '10000000-0000-4000-8000-000000000004') <> 115 THEN
     RAISE EXCEPTION 'Upgrade level, ledger or XP total is inconsistent';
   END IF;
 END;
@@ -319,8 +419,8 @@ BEGIN
     OR sqrt(power(v_first.position_x - v_root.position_x, 2) + power(v_first.position_y - v_root.position_y, 2)) > 500 THEN
     RAISE EXCEPTION 'AI branch was not persisted as a connected nearby specialization';
   END IF;
-  IF v_first.unlocked_at IS NOT NULL OR v_second.unlocked_at IS NOT NULL THEN
-    RAISE EXCEPTION 'AI branch bypassed its persisted unlock requirements';
+  IF v_first.unlocked_at IS NULL OR v_second.unlocked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'AI branch did not apply its persisted unlock requirements';
   END IF;
 END;
 $$;

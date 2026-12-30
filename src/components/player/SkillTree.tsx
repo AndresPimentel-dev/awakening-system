@@ -18,21 +18,28 @@ import { updateSkill } from "@/lib/queries";
 import type { SkillProgression, SkillNodeStatus } from "@/lib/skill-progression";
 import { ErrorText } from "./ui";
 
-type SkillNodeType = Node<{
-  name: string;
-  mastery: number;
-  skillLevel: number;
-  maxLevel: number;
-  specialization: string;
-  color: string;
-  status: SkillNodeStatus;
-  requirement: string;
-  unlockPulse: boolean;
-}, "skill">;
+type SkillNodeType = Node<
+  {
+    name: string;
+    mastery: number;
+    selfAssessment: number;
+    skillLevel: number;
+    maxLevel: number;
+    specialization: string;
+    color: string;
+    status: SkillNodeStatus;
+    requirement: string;
+    unlockPulse: boolean;
+  },
+  "skill"
+>;
 
 const nodeTypes = { skill: SkillNode };
 
-const STATUS_META: Record<SkillNodeStatus, { label: string; icon: typeof LockKeyhole; tint: string }> = {
+const STATUS_META: Record<
+  SkillNodeStatus,
+  { label: string; icon: typeof LockKeyhole; tint: string }
+> = {
   blocked: { label: "Bloqueada", icon: LockKeyhole, tint: "#94a3b8" },
   available: { label: "Disponible", icon: Sparkles, tint: "#fbbf24" },
   unlocked: { label: "Desbloqueada", icon: CircleDot, tint: "#34d399" },
@@ -42,27 +49,47 @@ const STATUS_META: Record<SkillNodeStatus, { label: string; icon: typeof LockKey
 function SkillNode({ data }: NodeProps<SkillNodeType>) {
   const status = STATUS_META[data.status];
   const Icon = status.icon;
-  const color = data.status === "blocked" ? status.tint : data.status === "maximized" ? status.tint : data.color;
+  const color =
+    data.status === "blocked"
+      ? status.tint
+      : data.status === "maximized"
+        ? status.tint
+        : data.color;
   return (
     <div
       className={`skill-node w-36 rounded-xl border bg-void-panel px-3 py-2.5 text-left transition-transform duration-200 ${data.status === "blocked" ? "opacity-70 saturate-50" : "hover:-translate-y-1"} ${data.unlockPulse ? "skill-node--unlock" : ""}`}
-      style={{ borderColor: `${color}99`, boxShadow: `0 6px 20px ${color}1f, inset 0 1px ${color}26` }}
+      style={{
+        borderColor: `${color}99`,
+        boxShadow: `0 6px 20px ${color}1f, inset 0 1px ${color}26`,
+      }}
       title={data.requirement || status.label}
     >
       <Handle type="target" position={Position.Top} className="opacity-0" />
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="font-mono text-[9px] uppercase tracking-wider" style={{ color: status.tint }}>{status.label}</span>
+        <span
+          className="font-mono text-[9px] uppercase tracking-wider"
+          style={{ color: status.tint }}
+        >
+          {status.label}
+        </span>
         <Icon size={12} style={{ color: status.tint }} aria-hidden />
       </div>
-      <p className="truncate font-display text-sm font-semibold leading-tight text-slate-100">{data.name}</p>
+      <p className="truncate font-display text-sm font-semibold leading-tight text-slate-100">
+        {data.name}
+      </p>
       <p className="mt-0.5 truncate font-mono text-[9px] text-slate-500">{data.specialization}</p>
       <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-800">
-        <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${data.mastery}%`, background: color }} />
+        <div
+          className="h-full rounded-full transition-[width] duration-500"
+          style={{ width: `${data.mastery}%`, background: color }}
+        />
       </div>
       <p className="mt-1 font-mono text-[9px]" style={{ color }}>
-        NIVEL {data.skillLevel}/{data.maxLevel} · {data.mastery}%
+        NIVEL {data.skillLevel}/{data.maxLevel} · DEM {data.mastery}% · AUTO {data.selfAssessment}%
       </p>
-      {data.requirement && <p className="mt-1 truncate text-[9px] text-slate-500">{data.requirement}</p>}
+      {data.requirement && (
+        <p className="mt-1 truncate text-[9px] text-slate-500">{data.requirement}</p>
+      )}
       <Handle type="source" position={Position.Bottom} className="opacity-0" />
     </div>
   );
@@ -78,11 +105,12 @@ function toNodes(
     id: s.id,
     type: "skill",
     position: { x: s.position_x, y: s.position_y },
-    ariaLabel: `${s.name}, ${STATUS_META[progressions.get(s.id)?.status ?? "blocked"].label}, ${s.mastery}%`,
+    ariaLabel: `${s.name}, ${STATUS_META[progressions.get(s.id)?.status ?? "blocked"].label}, dominio demostrado ${s.demonstrated_mastery}%, autoevaluación ${s.mastery}%`,
     hidden: !visibleIds.has(s.id),
     data: {
       name: s.name,
-      mastery: s.mastery,
+      mastery: s.demonstrated_mastery,
+      selfAssessment: s.mastery,
       skillLevel: s.skill_level,
       maxLevel: s.max_level,
       specialization: s.specialization ?? s.domain,
@@ -118,8 +146,11 @@ export function SkillTree({
 
   useEffect(() => {
     const justUnlocked = skills
-      .filter((skill) => previousStatuses.current.get(skill.id) === "blocked"
-        && progressions.get(skill.id)?.status !== "blocked")
+      .filter(
+        (skill) =>
+          previousStatuses.current.get(skill.id) === "blocked" &&
+          progressions.get(skill.id)?.status !== "blocked",
+      )
       .map((skill) => skill.id);
     previousStatuses.current = new Map(
       skills.map((skill) => [skill.id, progressions.get(skill.id)?.status ?? "blocked"]),
@@ -159,9 +190,14 @@ export function SkillTree({
           target: p.skill_id,
           type: "smoothstep",
           hidden: !visibleIds.has(p.prerequisite_id) || !visibleIds.has(p.skill_id),
-          animated: ["available", "unlocked", "maximized"].includes(progressions.get(p.skill_id)?.status ?? "blocked"),
+          animated: ["available", "unlocked", "maximized"].includes(
+            progressions.get(p.skill_id)?.status ?? "blocked",
+          ),
           style: {
-            stroke: progressions.get(p.skill_id)?.status === "blocked" ? "rgba(148,163,184,0.2)" : "rgba(93,205,153,0.64)",
+            stroke:
+              progressions.get(p.skill_id)?.status === "blocked"
+                ? "rgba(148,163,184,0.2)"
+                : "rgba(93,205,153,0.64)",
             strokeWidth: 2,
           },
           label: progressions.get(p.skill_id)?.status === "blocked" ? "REQUISITO" : "DESBLOQUEADO",
@@ -186,11 +222,19 @@ export function SkillTree({
         fitView
         style={{ background: "transparent", colorScheme: "dark" }}
       >
-        <Background variant={BackgroundVariant.Dots} bgColor="transparent" gap={24} size={1} color="rgba(203,213,225,0.16)" />
+        <Background
+          variant={BackgroundVariant.Dots}
+          bgColor="transparent"
+          gap={24}
+          size={1}
+          color="rgba(203,213,225,0.16)"
+        />
         <MiniMap
           pannable
           zoomable
-          nodeColor={(node) => STATUS_META[(node.data as SkillNodeType["data"]).status]?.tint ?? "#64748b"}
+          nodeColor={(node) =>
+            STATUS_META[(node.data as SkillNodeType["data"]).status]?.tint ?? "#64748b"
+          }
           maskColor="rgba(4, 10, 7, 0.72)"
           className="!bottom-4 !right-4 !h-28 !w-40 !rounded-xl !border !border-amber-200/20 !bg-void-soft/90"
         />

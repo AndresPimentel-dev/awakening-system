@@ -4,7 +4,7 @@ import { calculateSkillProgression } from "@/lib/skill-progression";
 import type { PlayerAttributes, Skill, SkillPrereq } from "@/lib/types";
 
 function skill(id: string, domain: string, mastery = 0, overrides: Partial<Skill> = {}): Skill {
-  const attribute: Skill["unlock_attribute"] = {
+  const attributeByDomain: Record<string, Skill["unlock_attribute"]> = {
     "Carrera e Inteligencia": "intellect",
     "Evolucion Fisica": "strength",
     "Conocimiento y Aprendizaje": "intellect",
@@ -12,7 +12,8 @@ function skill(id: string, domain: string, mastery = 0, overrides: Partial<Skill
     "Creatividad y Artes": "creativity",
     "Pensamiento Estrategico": "discipline",
     "Dominio de la Vida": "vitality",
-  }[domain] ?? "discipline";
+  };
+  const attribute = attributeByDomain[domain] ?? "discipline";
   return {
     id,
     user_id: "player",
@@ -20,6 +21,7 @@ function skill(id: string, domain: string, mastery = 0, overrides: Partial<Skill
     domain,
     description: null,
     mastery,
+    demonstrated_mastery: 0,
     confidence: "media",
     last_practice_date: null,
     next_action: null,
@@ -72,9 +74,12 @@ describe("player progression", () => {
     expect(questReward("boss", "B")).toBe(480);
   });
 
-  it("requires player level, matching attribute, and prerequisite mastery", () => {
+  it("requires player level, matching attribute, and demonstrated prerequisite mastery", () => {
     const skills = [
-      skill("Python", "Carrera e Inteligencia", 60, { unlocked_at: "2026-01-01T00:00:00Z" }),
+      skill("Python", "Carrera e Inteligencia", 60, {
+        unlocked_at: "2026-01-01T00:00:00Z",
+        demonstrated_mastery: 60,
+      }),
       skill("FastAPI", "Carrera e Inteligencia", 0, {
         unlocked_at: null,
         unlock_level: 3,
@@ -82,8 +87,12 @@ describe("player progression", () => {
         unlock_attribute_value: 14,
       }),
     ];
-    const prerequisites: SkillPrereq[] = [{ id: "edge", skill_id: "FastAPI", prerequisite_id: "Python" }];
-    const blocked = calculateSkillProgression(skills, prerequisites, 0, baseAttributes).get("FastAPI");
+    const prerequisites: SkillPrereq[] = [
+      { id: "edge", skill_id: "FastAPI", prerequisite_id: "Python" },
+    ];
+    const blocked = calculateSkillProgression(skills, prerequisites, 0, baseAttributes).get(
+      "FastAPI",
+    );
     expect(blocked?.status).toBe("blocked");
     expect(blocked?.missing).toEqual([
       "Nivel 3 (actual 1)",
@@ -108,28 +117,65 @@ describe("player progression", () => {
       baseAttributes,
     );
     expect(requirements.get("Python")?.status).toBe("available");
-    expect(calculateSkillProgression([skill("Python", "Carrera e Inteligencia", 35)], [], 0, baseAttributes)
-      .get("Python")?.status).toBe("unlocked");
-    expect(calculateSkillProgression([skill("Python", "Carrera e Inteligencia", 100)], [], 0, baseAttributes)
-      .get("Python")?.status).toBe("maximized");
+    expect(
+      calculateSkillProgression(
+        [skill("Python", "Carrera e Inteligencia", 35, { demonstrated_mastery: 35 })],
+        [],
+        0,
+        baseAttributes,
+      ).get("Python")?.status,
+    ).toBe("unlocked");
+    expect(
+      calculateSkillProgression(
+        [skill("Python", "Carrera e Inteligencia", 100, { demonstrated_mastery: 100 })],
+        [],
+        0,
+        baseAttributes,
+      ).get("Python")?.status,
+    ).toBe("maximized");
+  });
+
+  it("does not let self-assessment satisfy a prerequisite", () => {
+    const skills = [
+      skill("Python", "Carrera e Inteligencia", 100),
+      skill("FastAPI", "Carrera e Inteligencia", 0, { unlocked_at: null }),
+    ];
+    const prerequisites: SkillPrereq[] = [
+      { id: "edge", skill_id: "FastAPI", prerequisite_id: "Python" },
+    ];
+    const state = calculateSkillProgression(skills, prerequisites, 400, {
+      ...baseAttributes,
+      intellect: 14,
+    });
+    expect(state.get("FastAPI")?.status).toBe("blocked");
+    expect(state.get("FastAPI")?.missing).toContain(
+      "Python con dominio demostrado al 40% (actual 0%)",
+    );
   });
 
   it("lets different attributes open different specialization branches", () => {
     const skills = [
-      skill("Python", "Carrera e Inteligencia", 50, { unlocked_at: "2026-01-01T00:00:00Z" }),
-      skill("FastAPI", "Carrera e Inteligencia", 0, { unlocked_at: null, unlock_attribute_value: 14 }),
-      skill("Networking", "Inteligencia Social", 0, { unlocked_at: null, unlock_attribute_value: 14 }),
+      skill("Python", "Carrera e Inteligencia", 50, {
+        unlocked_at: "2026-01-01T00:00:00Z",
+        demonstrated_mastery: 50,
+      }),
+      skill("FastAPI", "Carrera e Inteligencia", 0, {
+        unlocked_at: null,
+        unlock_attribute_value: 14,
+      }),
+      skill("Networking", "Inteligencia Social", 0, {
+        unlocked_at: null,
+        unlock_attribute_value: 14,
+      }),
     ];
     const prerequisites: SkillPrereq[] = [
       { id: "edge-1", skill_id: "FastAPI", prerequisite_id: "Python" },
       { id: "edge-2", skill_id: "Networking", prerequisite_id: "Python" },
     ];
-    const state = calculateSkillProgression(
-      skills,
-      prerequisites,
-      400,
-      { ...baseAttributes, intellect: 14 },
-    );
+    const state = calculateSkillProgression(skills, prerequisites, 400, {
+      ...baseAttributes,
+      intellect: 14,
+    });
     expect(state.get("FastAPI")?.status).toBe("available");
     expect(state.get("Networking")?.status).toBe("blocked");
   });

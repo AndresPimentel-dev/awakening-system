@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ChevronDown, Dumbbell, Plus, Trash2 } from "lucide-react";
 import type { Exercise, Workout } from "@/lib/types";
@@ -8,168 +8,337 @@ import {
   deleteWorkout,
   exercisesQuery,
   getWorkoutSets,
-  logWorkout,
   workoutsQuery,
 } from "@/lib/queries";
 import { pageHead } from "@/lib/page-head";
-import { useProgressReport } from "@/components/player/ProgressFeedback";
+import { ActiveWorkoutPanel } from "@/components/player/gym/ActiveWorkoutPanel";
+import { BodyMeasurementsPanel, MuscleMapPanel } from "@/components/player/gym/ProgressTracking";
+import { RoutineManager } from "@/components/player/gym/RoutineManager";
 import { PageHeader } from "@/components/player/shell";
-import { EmptyState, ErrorText, Field, Modal, Panel, SelectField } from "@/components/player/ui";
+import { EmptyState, ErrorText, Field, Modal, Panel } from "@/components/player/ui";
+import {
+  deleteTrainingExercise,
+  updateTrainingExercise,
+  workoutRoutinesQuery,
+} from "@/lib/workout-queries";
 
 export const Route = createFileRoute("/_authenticated/_player/entrenamiento")({
-  head: () => pageHead("Entrenamiento", "Registra tus sesiones de gimnasio, series y peso."),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(workoutsQuery),
-      context.queryClient.ensureQueryData(exercisesQuery),
-    ]),
+  head: () => pageHead("Entrenamiento", "Planifica, registra y retoma tus sesiones de gimnasio."),
   component: TrainingPage,
 });
 
 function TrainingPage() {
-  const { data: workouts } = useSuspenseQuery(workoutsQuery);
-  const { data: exercises } = useSuspenseQuery(exercisesQuery);
+  const {
+    data: workouts = [],
+    isPending: workoutsPending,
+    isError: workoutsError,
+  } = useQuery(workoutsQuery);
+  const {
+    data: exerciseCatalog = { exercises: [], offline: false },
+    isPending: exercisesPending,
+    isError: exercisesError,
+  } = useQuery(exercisesQuery);
+  const exercises = exerciseCatalog.exercises;
+  const {
+    data: routines = [],
+    isPending: routinesPending,
+    isError: routinesError,
+  } = useQuery(workoutRoutinesQuery);
   const queryClient = useQueryClient();
-  const [modal, setModal] = useState<"workout" | "exercise" | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [exerciseModal, setExerciseModal] = useState(false);
+  const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
 
   return (
     <>
       <PageHeader
         title="Entrenamiento"
-        subtitle="Registra cada sesión con sus series, peso y repeticiones."
+        subtitle="Registra sesiones, series, descanso y progreso con sincronización segura."
         right={
-          <>
-            <button className="btn-system px-4 py-2.5" onClick={() => setModal("exercise")}>
-              Nuevo ejercicio
-            </button>
-            <button
-              className="btn-primary px-4 py-2.5"
-              disabled={exercises.length === 0}
-              onClick={() => setModal("workout")}
-            >
-              <Plus size={16} /> Nueva sesión
-            </button>
-          </>
+          <button
+            className="btn-system px-4 py-2.5"
+            onClick={() => {
+              setEditingExercise(null);
+              setExerciseModal(true);
+            }}
+          >
+            <Plus size={16} /> Nuevo ejercicio
+          </button>
         }
       />
-      {workouts.length === 0 ? (
-        <EmptyState
-          icon={<Dumbbell size={32} />}
-          title="Aún no hay sesiones"
-          hint={
-            exercises.length === 0
-              ? "Añade tu primer ejercicio y después registra una sesión."
-              : "Registra tu primera sesión de entrenamiento."
-          }
-        />
-      ) : (
-        <div className="space-y-3">
-          {workouts.map((w) => (
-            <Panel key={w.id}>
-              <button
-                className="w-full flex items-center justify-between gap-4 p-4 text-left"
-                aria-expanded={openId === w.id}
-                onClick={() => setOpenId(openId === w.id ? null : w.id)}
-              >
-                <span className="min-w-0">
-                  <span className="block font-display text-lg font-semibold text-slate-100">
-                    {w.name}
-                  </span>
-                  <span className="text-sm text-slate-400">
-                    {new Date(w.workout_date + "T00:00:00").toLocaleDateString("es")}
-                    {w.duration_minutes !== null && ` · ${w.duration_minutes} min`}
-                  </span>
-                </span>
-                <span className="flex shrink-0 items-center gap-3 font-mono text-sm text-cyan-300">
-                  {w.total_volume} kg
-                  <ChevronDown
-                    size={16}
-                    className={openId === w.id ? "rotate-180 transition" : "transition"}
-                  />
-                </span>
-              </button>
-              {openId === w.id && <WorkoutDetail workout={w} exercises={exercises} />}
-            </Panel>
-          ))}
-        </div>
+      {exercisesError && <ErrorText>No se pudo sincronizar el catálogo de ejercicios.</ErrorText>}
+      {exerciseCatalog.offline && (
+        <p className="text-sm text-amber-200">
+          Usando la última copia del catálogo guardada en este dispositivo.
+        </p>
       )}
-      <Modal open={modal === "exercise"} onClose={() => setModal(null)} title="Nuevo ejercicio">
+      {routinesError && <ErrorText>No se pudieron cargar las rutinas guardadas.</ErrorText>}
+      {routinesPending && <p className="text-sm text-slate-500">Sincronizando rutinas…</p>}
+      <ActiveWorkoutPanel exercises={exercises} routines={routines} />
+      <ExerciseCatalog
+        exercises={exercises}
+        onAdd={() => {
+          setEditingExercise(null);
+          setExerciseModal(true);
+        }}
+        onEdit={(exercise) => {
+          setEditingExercise(exercise);
+          setExerciseModal(true);
+        }}
+        onChanged={() => queryClient.invalidateQueries({ queryKey: exercisesQuery.queryKey })}
+      />
+      <RoutineManager routines={routines} exercises={exercises} />
+      <BodyMeasurementsPanel />
+      <MuscleMapPanel />
+      <section className="mt-8 space-y-3">
+        <h2 className="font-display text-lg font-semibold text-slate-100">Historial de sesiones</h2>
+        {workoutsError && <ErrorText>No se pudo cargar el historial desde Supabase.</ErrorText>}
+        {workoutsPending && (
+          <Panel className="p-4 text-sm text-slate-400">Cargando historial…</Panel>
+        )}
+        {!workoutsPending && workouts.length === 0 && (
+          <EmptyState
+            icon={<Dumbbell size={32} />}
+            title="Aún no hay sesiones finalizadas"
+            hint="Inicia una sesión y registra tus series para verla aquí."
+          />
+        )}
+        {workouts.length > 0 && (
+          <div className="space-y-3">
+            {workouts.map((workout) => (
+              <WorkoutDetail key={workout.id} workout={workout} exercises={exercises} />
+            ))}
+          </div>
+        )}
+      </section>
+      <Modal
+        open={exerciseModal}
+        onClose={() => setExerciseModal(false)}
+        title={editingExercise ? "Editar ejercicio" : "Nuevo ejercicio"}
+      >
         <ExerciseForm
+          exercise={editingExercise}
           onDone={async () => {
             await queryClient.invalidateQueries({ queryKey: exercisesQuery.queryKey });
-            setModal(null);
+            setExerciseModal(false);
+            setEditingExercise(null);
           }}
         />
       </Modal>
-      <Modal open={modal === "workout"} onClose={() => setModal(null)} title="Nueva sesión" wide>
-        <WorkoutForm
-          exercises={exercises}
-          onDone={async () => {
-            await queryClient.invalidateQueries({ queryKey: workoutsQuery.queryKey });
-            setModal(null);
-          }}
-        />
-      </Modal>
+      {exercisesPending && <p className="mt-3 text-xs text-slate-500">Sincronizando ejercicios…</p>}
     </>
+  );
+}
+
+function ExerciseCatalog({
+  exercises,
+  onAdd,
+  onEdit,
+  onChanged,
+}: {
+  exercises: Exercise[];
+  onAdd: () => void;
+  onEdit: (exercise: Exercise) => void;
+  onChanged: () => Promise<void>;
+}) {
+  return (
+    <section className="mt-8 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-slate-100">
+            Catálogo de ejercicios
+          </h2>
+          <p className="text-sm text-slate-400">
+            Los ejercicios globales son de solo lectura; los tuyos se pueden editar.
+          </p>
+        </div>
+        <button className="btn-system px-3 py-2" onClick={onAdd}>
+          <Plus size={15} /> Añadir
+        </button>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {exercises.map((exercise) => (
+          <ExerciseCatalogRow
+            key={exercise.id}
+            exercise={exercise}
+            onEdit={onEdit}
+            onChanged={onChanged}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ExerciseCatalogRow({
+  exercise,
+  onEdit,
+  onChanged,
+}: {
+  exercise: Exercise;
+  onEdit: (exercise: Exercise) => void;
+  onChanged: () => Promise<void>;
+}) {
+  const remove = useMutation({
+    mutationFn: () => deleteTrainingExercise(exercise.id),
+    onSuccess: onChanged,
+  });
+  return (
+    <Panel className="flex items-center justify-between gap-3 p-3">
+      <div className="min-w-0">
+        <p className="truncate font-medium text-slate-100">{exercise.name}</p>
+        <p className="truncate text-xs text-slate-400">
+          {exercise.muscle_group}
+          {exercise.equipment && ` · ${exercise.equipment}`}
+        </p>
+      </div>
+      {exercise.user_id !== null && (
+        <div className="flex shrink-0 gap-2">
+          <button className="btn-system px-2.5 py-1.5 text-xs" onClick={() => onEdit(exercise)}>
+            Editar
+          </button>
+          <button
+            className="btn-system px-2.5 py-1.5 text-xs text-rose-300"
+            disabled={remove.isPending}
+            onClick={() => {
+              if (
+                window.confirm(`¿Eliminar "${exercise.name}"? Solo es posible si no está en uso.`)
+              ) {
+                remove.mutate();
+              }
+            }}
+          >
+            Eliminar
+          </button>
+        </div>
+      )}
+      {remove.isError && (
+        <span className="text-xs text-rose-300">No se puede eliminar: está en uso.</span>
+      )}
+    </Panel>
   );
 }
 
 function WorkoutDetail({ workout, exercises }: { workout: Workout; exercises: Exercise[] }) {
   const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
   const sets = useQuery({
     queryKey: ["workout-sets", workout.id],
     queryFn: () => getWorkoutSets(workout.id),
+    enabled: open,
   });
   const remove = useMutation({
     mutationFn: () => deleteWorkout(workout.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: workoutsQuery.queryKey }),
   });
+
   return (
-    <div className="border-t border-cyan-400/15 p-4 space-y-3">
-      {workout.notes && <p className="text-sm text-slate-300">{workout.notes}</p>}
-      {(sets.isError || remove.isError) && (
-        <ErrorText>
-          {remove.isError ? "No se pudo eliminar la sesión." : "No se pudieron cargar las series."}
-        </ErrorText>
-      )}
-      <ul className="space-y-1.5">
-        {sets.data?.map((s) => (
-          <li key={s.id} className="flex justify-between gap-3 text-sm text-slate-300">
-            <span>{exercises.find((e) => e.id === s.exercise_id)?.name ?? "Ejercicio"}</span>
-            <span className="font-mono text-slate-400">
-              {s.weight} kg × {s.reps}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <Panel>
       <button
-        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-rose-300"
-        disabled={remove.isPending}
-        onClick={() => {
-          if (window.confirm(`¿Eliminar la sesión "${workout.name}"?`)) remove.mutate();
-        }}
+        className="flex w-full items-center justify-between gap-4 p-4 text-left"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
       >
-        <Trash2 size={15} /> Eliminar sesión
+        <span className="min-w-0">
+          <span className="block font-display text-lg font-semibold text-slate-100">
+            {workout.name}
+          </span>
+          <span className="text-sm text-slate-400">
+            {new Date(`${workout.workout_date}T00:00:00`).toLocaleDateString("es")}
+            {workout.duration_minutes !== null && ` · ${workout.duration_minutes} min`}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-3 font-mono text-sm text-cyan-300">
+          {workout.total_volume} kg
+          <ChevronDown size={16} className={open ? "rotate-180 transition" : "transition"} />
+        </span>
       </button>
-    </div>
+      {open && (
+        <div className="space-y-3 border-t border-cyan-400/15 p-4">
+          {workout.notes && <p className="text-sm text-slate-300">{workout.notes}</p>}
+          {(sets.isError || remove.isError) && (
+            <ErrorText>
+              {remove.isError
+                ? "No se pudo eliminar la sesión."
+                : "No se pudieron cargar las series."}
+            </ErrorText>
+          )}
+          <ul className="space-y-1.5">
+            {sets.data?.map((set) => (
+              <li key={set.id} className="flex justify-between gap-3 text-sm text-slate-300">
+                <span>
+                  {exercises.find((exercise) => exercise.id === set.exercise_id)?.name ??
+                    "Ejercicio"}
+                </span>
+                <span className="font-mono text-slate-400">
+                  {set.weight} kg × {set.reps}
+                  {set.tempo && ` · tempo ${set.tempo}`}
+                  {set.rest_seconds !== null && ` · ${set.rest_seconds} s`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button
+            className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-rose-300"
+            disabled={remove.isPending}
+            onClick={() => {
+              if (window.confirm(`¿Eliminar la sesión "${workout.name}"?`)) remove.mutate();
+            }}
+          >
+            <Trash2 size={15} /> Eliminar sesión
+          </button>
+        </div>
+      )}
+    </Panel>
   );
 }
 
-function ExerciseForm({ onDone }: { onDone: () => Promise<void> }) {
-  const [name, setName] = useState("");
-  const [muscle, setMuscle] = useState("");
-  const [equipment, setEquipment] = useState("");
-  const create = useMutation({
-    mutationFn: () => addExercise(name.trim(), muscle.trim(), equipment.trim()),
+function ExerciseForm({
+  exercise,
+  onDone,
+}: {
+  exercise: Exercise | null;
+  onDone: () => Promise<void>;
+}) {
+  const [name, setName] = useState(exercise?.name ?? "");
+  const [muscle, setMuscle] = useState(exercise?.muscle_group ?? "");
+  const [equipment, setEquipment] = useState(exercise?.equipment ?? "");
+  const [description, setDescription] = useState(exercise?.description ?? "");
+  const [instructions, setInstructions] = useState(exercise?.instructions ?? "");
+  const [secondaryMuscles, setSecondaryMuscles] = useState(
+    exercise?.secondary_muscles.join(", ") ?? "",
+  );
+  const [movementPattern, setMovementPattern] = useState(exercise?.movement_pattern ?? "");
+  const save = useMutation({
+    mutationFn: async () => {
+      const details = {
+        description: description.trim() || null,
+        instructions: instructions.trim() || null,
+        secondary_muscles: secondaryMuscles
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+        movement_pattern: movementPattern.trim() || null,
+      };
+      if (exercise) {
+        await updateTrainingExercise(exercise.id, {
+          name: name.trim(),
+          muscle_group: muscle.trim(),
+          equipment: equipment.trim() || null,
+          ...details,
+        });
+        return;
+      }
+      await addExercise(name.trim(), muscle.trim(), equipment.trim() || null, details);
+    },
     onSuccess: onDone,
   });
+
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        create.mutate();
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate();
       }}
     >
       <Field label="Nombre del ejercicio">
@@ -180,11 +349,11 @@ function ExerciseForm({ onDone }: { onDone: () => Promise<void> }) {
             maxLength={80}
             className="input-system"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(event) => setName(event.target.value)}
           />
         )}
       </Field>
-      <Field label="Grupo muscular">
+      <Field label="Grupo muscular principal">
         {(id) => (
           <input
             id={id}
@@ -192,7 +361,18 @@ function ExerciseForm({ onDone }: { onDone: () => Promise<void> }) {
             maxLength={60}
             className="input-system"
             value={muscle}
-            onChange={(e) => setMuscle(e.target.value)}
+            onChange={(event) => setMuscle(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Grupos secundarios (separados por coma)">
+        {(id) => (
+          <input
+            id={id}
+            maxLength={200}
+            className="input-system"
+            value={secondaryMuscles}
+            onChange={(event) => setSecondaryMuscles(event.target.value)}
           />
         )}
       </Field>
@@ -203,186 +383,46 @@ function ExerciseForm({ onDone }: { onDone: () => Promise<void> }) {
             maxLength={60}
             className="input-system"
             value={equipment}
-            onChange={(e) => setEquipment(e.target.value)}
+            onChange={(event) => setEquipment(event.target.value)}
           />
         )}
       </Field>
-      {create.isError && (
-        <ErrorText>
-          {create.error.message.includes("duplicate")
-            ? "Ya tienes un ejercicio con ese nombre."
-            : "No se pudo guardar el ejercicio. Inténtalo de nuevo."}
-        </ErrorText>
-      )}
-      <button className="btn-primary w-full py-3" disabled={create.isPending}>
-        {create.isPending ? "Guardando..." : "Guardar ejercicio"}
-      </button>
-    </form>
-  );
-}
-
-interface SetDraft {
-  key: number;
-  exerciseId: string;
-  weight: string;
-  reps: string;
-}
-
-function WorkoutForm({
-  exercises,
-  onDone,
-}: {
-  exercises: Exercise[];
-  onDone: () => Promise<void>;
-}) {
-  const [name, setName] = useState("");
-  const [duration, setDuration] = useState("");
-  const [notes, setNotes] = useState("");
-  const [sets, setSets] = useState<SetDraft[]>([
-    { key: 0, exerciseId: exercises[0]?.id ?? "", weight: "", reps: "" },
-  ]);
-  const patch = (key: number, change: Partial<SetDraft>) =>
-    setSets((prev) => prev.map((s) => (s.key === key ? { ...s, ...change } : s)));
-
-  const report = useProgressReport();
-  const save = useMutation({
-    mutationFn: async () => {
-      const now = new Date();
-      const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-      return logWorkout({
-        name: name.trim(),
-        date: today.toISOString().slice(0, 10),
-        duration: duration ? Number(duration) : null,
-        notes: notes.trim(),
-        sets: sets.map((s) => ({
-          exercise_id: s.exerciseId,
-          weight: Number(s.weight),
-          reps: Number(s.reps),
-        })),
-      });
-    },
-    onSuccess: async (result) => {
-      await report(result);
-      await onDone();
-    },
-  });
-
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
-      }}
-    >
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Field label="Nombre de la sesión">
-          {(id) => (
-            <input
-              id={id}
-              required
-              maxLength={80}
-              className="input-system"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label="Duración (min)">
-          {(id) => (
-            <input
-              id={id}
-              type="number"
-              min={1}
-              max={1440}
-              className="input-system"
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-            />
-          )}
-        </Field>
-      </div>
-      <div className="space-y-3">
-        {sets.map((s, i) => (
-          <fieldset
-            key={s.key}
-            className="grid grid-cols-[1fr_1fr_auto] sm:grid-cols-[2fr_1fr_1fr_auto] items-end gap-3 rounded-lg border border-cyan-400/15 p-3"
-          >
-            <legend className="hud-label px-1">Serie {i + 1}</legend>
-            <div className="col-span-3 sm:col-span-1">
-              <SelectField
-                label="Ejercicio"
-                value={s.exerciseId}
-                onChange={(exerciseId) => patch(s.key, { exerciseId })}
-                options={exercises.map((x) => ({ value: x.id, label: x.name }))}
-              />
-            </div>
-            <Field label="Peso (kg)">
-              {(id) => (
-                <input
-                  id={id}
-                  type="number"
-                  required
-                  min={0}
-                  max={2000}
-                  step="0.25"
-                  className="input-system"
-                  value={s.weight}
-                  onChange={(e) => patch(s.key, { weight: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="Reps">
-              {(id) => (
-                <input
-                  id={id}
-                  type="number"
-                  required
-                  min={1}
-                  max={1000}
-                  className="input-system"
-                  value={s.reps}
-                  onChange={(e) => patch(s.key, { reps: e.target.value })}
-                />
-              )}
-            </Field>
-            <button
-              type="button"
-              aria-label={`Quitar serie ${i + 1}`}
-              disabled={sets.length === 1}
-              className="p-2.5 text-slate-400 hover:text-rose-300 disabled:opacity-30"
-              onClick={() => setSets((prev) => prev.filter((x) => x.key !== s.key))}
-            >
-              <Trash2 size={16} />
-            </button>
-          </fieldset>
-        ))}
-        <button
-          type="button"
-          className="btn-system px-3 py-2 text-sm"
-          onClick={() =>
-            setSets((prev) => {
-              const last = prev[prev.length - 1];
-              return last ? [...prev, { ...last, key: last.key + 1 }] : prev;
-            })
-          }
-        >
-          <Plus size={14} /> Añadir serie
-        </button>
-      </div>
-      <Field label="Notas (opcional)">
+      <Field label="Patrón de movimiento (opcional)">
+        {(id) => (
+          <input
+            id={id}
+            maxLength={60}
+            className="input-system"
+            value={movementPattern}
+            onChange={(event) => setMovementPattern(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Descripción (opcional)">
         {(id) => (
           <textarea
             id={id}
+            maxLength={1000}
             className="input-system min-h-20"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
           />
         )}
       </Field>
-      {save.isError && <ErrorText>No se pudo guardar la sesión. Inténtalo de nuevo.</ErrorText>}
+      <Field label="Instrucciones propias (opcional)">
+        {(id) => (
+          <textarea
+            id={id}
+            maxLength={2000}
+            className="input-system min-h-24"
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+          />
+        )}
+      </Field>
+      {save.isError && <ErrorText>No se pudo guardar el ejercicio. Inténtalo de nuevo.</ErrorText>}
       <button className="btn-primary w-full py-3" disabled={save.isPending}>
-        {save.isPending ? "Guardando..." : "Guardar sesión"}
+        {save.isPending ? "Guardando…" : exercise ? "Guardar cambios" : "Guardar ejercicio"}
       </button>
     </form>
   );

@@ -45,9 +45,10 @@ export function calculateSkillProgression(
     if (path.has(id)) return 1;
     const nextPath = new Set(path).add(id);
     const parents = parentsById.get(id) ?? [];
-    const depth = parents.length === 0
-      ? 1
-      : Math.min(12, Math.max(...parents.map((parent) => getDepth(parent, nextPath) + 1)));
+    const depth =
+      parents.length === 0
+        ? 1
+        : Math.min(12, Math.max(...parents.map((parent) => getDepth(parent, nextPath) + 1)));
     depths.set(id, depth);
     return depth;
   };
@@ -64,25 +65,36 @@ export function calculateSkillProgression(
     const currentAttribute = attributeKey ? (attributes?.[attributeKey] ?? 10) : 0;
     const missing: string[] = [];
 
-    if (skill.unlocked_at === null && playerLevel < requiredLevel) missing.push(`Nivel ${requiredLevel} (actual ${playerLevel})`);
-    if (skill.unlocked_at === null && totalXp < requiredXp) missing.push(`${requiredXp} XP total (actual ${totalXp})`);
+    if (skill.unlocked_at === null && playerLevel < requiredLevel)
+      missing.push(`Nivel ${requiredLevel} (actual ${playerLevel})`);
+    if (skill.unlocked_at === null && totalXp < requiredXp)
+      missing.push(`${requiredXp} XP total (actual ${totalXp})`);
     if (skill.unlocked_at === null && attributeKey && currentAttribute < requiredAttribute)
       missing.push(`${attributeLabel} ${requiredAttribute} (actual ${currentAttribute})`);
     for (const parentId of parentsById.get(skill.id) ?? []) {
       const parent = skillById.get(parentId);
-      if (skill.unlocked_at === null && parent && (parent.unlocked_at === null || parent.mastery < skill.prerequisite_mastery)) {
-        missing.push(`${parent.name} al ${skill.prerequisite_mastery}% (actual ${parent.mastery}%)`);
+      if (
+        skill.unlocked_at === null &&
+        parent &&
+        (parent.unlocked_at === null || parent.demonstrated_mastery < skill.prerequisite_mastery)
+      ) {
+        missing.push(
+          `${parent.name} con dominio demostrado al ${skill.prerequisite_mastery}% (actual ${parent.demonstrated_mastery}%)`,
+        );
       }
     }
-    if (skill.unlocked_at === null && missing.length === 0) missing.push("Desbloqueo pendiente de sincronización");
+    const availableForUnlock = skill.unlocked_at === null && missing.length === 0;
+    if (availableForUnlock) missing.push("Desbloqueo pendiente de sincronización");
 
-    const status: SkillNodeStatus = skill.unlocked_at === null
-      ? "blocked"
-      : skill.mastery >= 100
-        ? "maximized"
-        : skill.mastery > 0
-          ? "unlocked"
-          : "available";
+    const status: SkillNodeStatus = availableForUnlock
+      ? "available"
+      : skill.unlocked_at === null
+        ? "blocked"
+        : skill.demonstrated_mastery >= 100
+          ? "maximized"
+          : skill.demonstrated_mastery > 0
+            ? "unlocked"
+            : "available";
     progressions.set(skill.id, {
       status,
       depth,

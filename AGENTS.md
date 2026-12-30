@@ -29,10 +29,11 @@ training, learning sessions, player statistics and a Gemini Game Master.
 	migration 0001_mission_verification.sql.
 - Persisted skill unlocks, attributes, prerequisites, upgrades and AI skill
 	proposal acceptance are introduced by 0002_skill_progression.sql.
-- Mission write hardening, database-backed Gemini quotas, transaction-safe
 	evidence evaluation and XP-triggered skill synchronization are introduced
 	by 0003_phase2_integrity.sql.
-- The visual skill graph is src/components/player/SkillTree.tsx; unlock state
+ Self-assessed mastery is separate from demonstrated mastery; only passed,
+ skill-linked verified missions advance prerequisites, via migration
+ 0004_demonstrated_mastery.sql. Existing unlocked skills remain unlocked.
 	presentation is derived in src/lib/skill-progression.ts from database
 	requirements and unlocked_at.
 - AI skill recommendations are validated in src/lib/game-master.server.ts

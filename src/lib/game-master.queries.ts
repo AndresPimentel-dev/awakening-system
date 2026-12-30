@@ -32,9 +32,11 @@ export const chatQuery = queryOptions({
       .order("created_at", { ascending: false })
       .limit(100);
     if (error) throw error;
-    return (data ?? [])
-      .reverse()
-      .map((m) => ({ id: m.id, role: m.role === "assistant" ? "assistant" : "user", text: textOf(m.parts) }));
+    return (data ?? []).reverse().map((m) => ({
+      id: m.id,
+      role: m.role === "assistant" ? "assistant" : "user",
+      text: textOf(m.parts),
+    }));
   },
 });
 

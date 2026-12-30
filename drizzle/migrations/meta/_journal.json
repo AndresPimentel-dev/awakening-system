@@ -29,6 +29,20 @@
       "when": 1798661000000,
       "tag": "0003_phase2_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798662000000,
+      "tag": "0004_demonstrated_mastery",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798663000000,
+      "tag": "0005_gym_training",
+      "breakpoints": true
     }
   ]
 }

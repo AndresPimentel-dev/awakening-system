@@ -3,17 +3,17 @@
 // supabasePublic uses the publishable key, so RLS applies as anon.
 // supabaseAdmin uses the service role key and bypasses RLS.
 // For user-authenticated queries (with RLS), use the auth middleware instead.
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from './types';
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "./types";
 
 function isNewSupabaseApiKey(value: string): boolean {
-  return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
+  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
 }
 
 function createSupabaseFetch(supabaseKey: string): typeof fetch {
   return (input, init) => {
     const headers = new Headers(
-      typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined,
+      typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
     );
 
     if (init?.headers) {
@@ -21,25 +21,30 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     }
 
     // New Supabase API keys are opaque strings, not bearer JWTs.
-    if (isNewSupabaseApiKey(supabaseKey) && headers.get('Authorization') === `Bearer ${supabaseKey}`) {
-      headers.delete('Authorization');
+    if (
+      isNewSupabaseApiKey(supabaseKey) &&
+      headers.get("Authorization") === `Bearer ${supabaseKey}`
+    ) {
+      headers.delete("Authorization");
     }
 
-    headers.set('apikey', supabaseKey);
+    headers.set("apikey", supabaseKey);
     return fetch(input, { ...init, headers });
   };
 }
 
-function createSupabaseServerClient(keyName: 'SUPABASE_SERVICE_ROLE_KEY' | 'SUPABASE_PUBLISHABLE_KEY') {
-  const SUPABASE_URL = process.env['SUPABASE_URL'];
+function createSupabaseServerClient(
+  keyName: "SUPABASE_SERVICE_ROLE_KEY" | "SUPABASE_PUBLISHABLE_KEY",
+) {
+  const SUPABASE_URL = process.env["SUPABASE_URL"];
   const supabaseKey = process.env[keyName];
 
   if (!SUPABASE_URL || !supabaseKey) {
     const missing = [
-      ...(!SUPABASE_URL ? ['SUPABASE_URL'] : []),
+      ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
       ...(!supabaseKey ? [keyName] : []),
     ];
-    const message = `Missing Supabase environment variable(s): ${missing.join(', ')}. Connect Supabase in Lovable Cloud.`;
+    const message = `Missing Supabase environment variable(s): ${missing.join(", ")}. Connect Supabase in Lovable Cloud.`;
     console.error(`[Supabase] ${message}`);
     throw new Error(message);
   }
@@ -50,12 +55,12 @@ function createSupabaseServerClient(keyName: 'SUPABASE_SERVICE_ROLE_KEY' | 'SUPA
     },
     // The public client is shared across requests, so it must never hold a user session.
     // With accessToken set, supabase-js refuses every supabase.auth call.
-    ...(keyName === 'SUPABASE_PUBLISHABLE_KEY' ? { accessToken: async () => supabaseKey } : {}),
+    ...(keyName === "SUPABASE_PUBLISHABLE_KEY" ? { accessToken: async () => supabaseKey } : {}),
     auth: {
       storage: undefined,
       persistSession: false,
       autoRefreshToken: false,
-    }
+    },
   });
 }
 
@@ -63,7 +68,7 @@ type SupabaseServerClient = ReturnType<typeof createSupabaseServerClient>;
 
 // Creates the client on first use, so env vars are read inside a request, not at module load.
 function lazySupabaseServerClient(
-  keyName: 'SUPABASE_SERVICE_ROLE_KEY' | 'SUPABASE_PUBLISHABLE_KEY',
+  keyName: "SUPABASE_SERVICE_ROLE_KEY" | "SUPABASE_PUBLISHABLE_KEY",
 ): SupabaseServerClient {
   let client: SupabaseServerClient | undefined;
   return new Proxy({} as SupabaseServerClient, {
@@ -79,10 +84,10 @@ function lazySupabaseServerClient(
 // A route loader calls a server function that uses it.
 // It is shared across requests and has no supabase.auth. For a signed-in user, use the auth middleware's context.supabase.
 // Load inside server handlers: const { supabasePublic } = await import("@/integrations/supabase/client.server");
-export const supabasePublic = lazySupabaseServerClient('SUPABASE_PUBLISHABLE_KEY');
+export const supabasePublic = lazySupabaseServerClient("SUPABASE_PUBLISHABLE_KEY");
 
 // Server-side Supabase client with service role - bypasses RLS
 // SECURITY: Only use this for trusted server-side operations, never expose to client code
 // Load inside server handlers: const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 // Top-level import is safe only in other .server.ts modules - route files and *.functions.ts ship to the client bundle.
-export const supabaseAdmin = lazySupabaseServerClient('SUPABASE_SERVICE_ROLE_KEY');
+export const supabaseAdmin = lazySupabaseServerClient("SUPABASE_SERVICE_ROLE_KEY");

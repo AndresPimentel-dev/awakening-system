@@ -46,6 +46,7 @@ export interface Skill {
   domain: string;
   description: string | null;
   mastery: number;
+  demonstrated_mastery: number;
   confidence: "baja" | "media" | "alta";
   last_practice_date: string | null;
   next_action: string | null;
@@ -56,7 +57,12 @@ export interface Skill {
   unlocked_at: string | null;
   unlock_level: number;
   unlock_xp: number;
-  unlock_attribute: keyof Pick<PlayerAttributes, "strength" | "intellect" | "discipline" | "vitality" | "social" | "creativity"> | null;
+  unlock_attribute:
+    | keyof Pick<
+        PlayerAttributes,
+        "strength" | "intellect" | "discipline" | "vitality" | "social" | "creativity"
+      >
+    | null;
   unlock_attribute_value: number;
   prerequisite_mastery: number;
   specialization: string | null;
@@ -169,6 +175,35 @@ export interface Exercise {
   muscle_group: string;
   equipment: string | null;
   is_global: boolean;
+  description: string | null;
+  instructions: string | null;
+  secondary_muscles: string[];
+  movement_pattern: string | null;
+}
+
+export interface WorkoutRoutine {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkoutRoutineExercise {
+  id: string;
+  user_id: string;
+  routine_id: string;
+  exercise_id: string;
+  position: number;
+  target_sets: number;
+  reps_min: number;
+  reps_max: number;
+  rest_seconds: number;
+  target_weight: number | null;
+  notes: string | null;
+  is_warmup: boolean;
+  created_at: string;
 }
 
 export interface Workout {
@@ -191,6 +226,59 @@ export interface WorkoutSet {
   reps: number;
   tempo: string | null;
   rest_seconds: number | null;
+}
+
+export interface BodyMeasurement {
+  id: string;
+  user_id: string;
+  measured_at: string;
+  weight_kg: number | null;
+  neck_cm: number | null;
+  chest_cm: number | null;
+  waist_cm: number | null;
+  hip_cm: number | null;
+  left_arm_cm: number | null;
+  right_arm_cm: number | null;
+  left_thigh_cm: number | null;
+  right_thigh_cm: number | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export type WorkoutRestState = "idle" | "running" | "paused";
+export type WorkoutSessionStatus = "active" | "completed" | "abandoned";
+
+export interface WorkoutSession {
+  id: string;
+  user_id: string;
+  routine_id: string | null;
+  workout_id: string | null;
+  name: string;
+  status: WorkoutSessionStatus;
+  started_at: string;
+  completed_at: string | null;
+  revision: number;
+  rest_state: WorkoutRestState;
+  rest_started_at: string | null;
+  rest_ends_at: string | null;
+  rest_remaining_seconds: number | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkoutSessionSet {
+  id: string;
+  sequence: number;
+  session_id: string;
+  exercise_id: string;
+  set_index: number;
+  weight: number;
+  reps: number;
+  tempo: string | null;
+  rest_seconds: number | null;
+  is_warmup: boolean;
+  created_at: string;
 }
 
 export interface JournalEntry {
