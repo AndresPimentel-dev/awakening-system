@@ -626,6 +626,7 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
   const idleDays = Number(
     (player.context["adaptacion"] as Row | undefined)?.["days_without_activity"] ?? 0,
   );
+  let recoveryMissionAdded = false;
   const domains = new Set(player.skills.map((s) => lower(s["domain"])).filter(Boolean));
   const pendingSkillPayloads = player.pending
     .filter((r) => r["rec_type"] === "skill")
@@ -705,7 +706,10 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
       if (rec.payload.proposal_type === "new_branch")
         existingSkillNames.push(...rec.payload.skills.map((skill) => skill.name));
     }
-    if (rec.rec_type === "mission" && !allowMissionDuringRecovery(idleDays, rec.payload)) continue;
+    const isRecoveryMission = rec.rec_type === "mission" && idleDays >= 3;
+    if (isRecoveryMission) {
+      if (!allowMissionDuringRecovery(idleDays, rec.payload, recoveryMissionAdded)) continue;
+    }
     if (rec.rec_type !== "warning") {
       const name = lower(rec.payload.name);
       if (taken.has(name)) continue;
@@ -719,6 +723,7 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
     )
       continue;
     out.push(rec);
+    if (isRecoveryMission) recoveryMissionAdded = true;
   }
   return out;
 }
@@ -816,9 +821,14 @@ export async function chatWithGameMaster(
       .insert({ role: "user", parts: [{ type: "text", text: message }] });
     if (saveError) throw new Error(saveError.message);
 
+    const adaptation = player.context["adaptacion"] as Row;
+    const recoveryInstruction =
+      adaptation["recovery_mode"] === true
+        ? `Hay ${adaptation["days_without_activity"]} días registrados sin actividad. Prioriza retomar con una sola misión de recuperación de hasta 20 minutos y dificultad E o D; no propongas otras misiones ni carga intensa.`
+        : "";
     const task = `TAREA: continúa la conversación. Devuelve {"reply": "tu respuesta", "memories": [], "recommendations": []}.
 - "memories": solo hechos duraderos y nuevos que el jugador acaba de contar (situación de vida, preferencias, límites, objetivos), como {"kind":"contexto|preferencia|limite|objetivo","content"}. No repitas lo que ya está en memoria_del_jugador.
-- "recommendations": como máximo 3, solo si aportan algo ahora. ${REC_FORMAT}`;
+  - "recommendations": como máximo 3, solo si aportan algo ahora. ${recoveryInstruction} ${REC_FORMAT}`;
     const result = await geminiJson(chatSchema, systemPrompt(player, task), contents);
 
     const { error: replyError } = await db
@@ -863,7 +873,12 @@ export async function generateMissionProposals(
   try {
     await requireGenerationSlot(db, "mission_proposals");
     const player = await loadPlayer(db);
-    const task = `TAREA: propone entre 3 y 5 recomendaciones para los próximos días: al menos 3 misiones personalizadas y variadas (tipos y categorías distintas), y, si los datos lo justifican, un aviso de debilidad o estancamiento, una habilidad que conviene aprender ahora o un descubrimiento inesperado. Devuelve {"recommendations": [...]}. ${REC_FORMAT}`;
+    const recoveryMode =
+      (player.context["adaptacion"] as Row | undefined)?.["recovery_mode"] === true;
+    const recoveryTask = recoveryMode
+      ? "Por la inactividad registrada, devuelve una sola misión personalizada de recuperación de hasta 20 minutos y dificultad E o D. No propongas otras misiones ni carga intensa. Puedes añadir un aviso o sugerencia no-misión si los datos lo justifican."
+      : "Propón entre 3 y 5 recomendaciones para los próximos días: al menos 3 misiones personalizadas y variadas (tipos y categorías distintas), y, si los datos lo justifican, un aviso de debilidad o estancamiento, una habilidad que conviene aprender ahora o un descubrimiento inesperado.";
+    const task = `TAREA: ${recoveryTask} Devuelve {"recommendations": [...]}. ${REC_FORMAT}`;
     const result = await geminiJson(missionsSchema, systemPrompt(player, task), [
       { role: "user", parts: [{ text: "Genera mis próximas misiones y recomendaciones." }] },
     ]);

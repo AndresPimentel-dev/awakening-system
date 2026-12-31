@@ -18,21 +18,25 @@ bun run dev
 
 Set the required values in `.env` before opening the application:
 
-| Variable | Required for | Source / notes |
-| --- | --- | --- |
-| `SUPABASE_URL` | App server and browser fallback | Supabase project URL. |
-| `SUPABASE_PUBLISHABLE_KEY` | App server and browser fallback | Supabase publishable key; safe to expose to browsers. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Privileged server operations | Server-only Supabase service-role/secret key. Never use a `VITE_` prefix. |
-| `GEMINI_API_KEY` | Game Master and AI mission evaluation | Google AI Studio / Gemini API key; server-only. |
-| `VITE_SUPABASE_URL` | Optional browser override | Use the same backend as `SUPABASE_URL`. |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Optional browser override | Use the matching publishable key. |
-| `GEMINI_MODEL` | Optional | Defaults to `gemini-2.5-flash`; the server can discover an available model after a 404. |
-| `GAME_MASTER_DAILY_LIMIT` | Optional | Daily chat limit; defaults to `80`. |
-| `LOVABLE_CRON_SECRET`, `LOVABLE_CRON_SECRET_PREVIOUS` | Optional, if cron authentication is enabled | Current and rotation/overlap secrets; server-only. |
-| `LOVABLE_DB_MIGRATION_URL` | Optional, only for Drizzle tooling | Dedicated database connection used by `drizzle.config.ts`; treat it as a secret. |
-| `DATABASE_URL` | Optional, PostgreSQL integration tests | Point only to a disposable local PostgreSQL 16 test database, never production. |
+| Variable                                              | Required for                                | Source / notes                                                                          |
+| ----------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`                                        | App server and browser fallback             | Supabase project URL.                                                                   |
+| `SUPABASE_PUBLISHABLE_KEY`                            | App server and browser fallback             | Supabase publishable key; safe to expose to browsers.                                   |
+| `SUPABASE_SERVICE_ROLE_KEY`                           | Privileged server operations                | Server-only Supabase service-role/secret key. Never use a `VITE_` prefix.               |
+| `LOVABLE_AUTH_TENANT_ID`                              | Lovable Auth sign-in                        | Server-only tenant identifier from the provisioned Lovable Auth setup.                  |
+| `LOVABLE_AUTH_CLIENT_ID`                              | Lovable Auth sign-in                        | Server-only OAuth client identifier.                                                    |
+| `LOVABLE_AUTH_CLIENT_SECRET`                          | Lovable Auth sign-in                        | Server-only OAuth client secret.                                                        |
+| `LOVABLE_AUTH_SECRET`                                 | Lovable Auth sessions                       | Server-only secret used to sign and encrypt auth sessions.                              |
+| `GEMINI_API_KEY`                                      | Game Master and AI mission evaluation       | Google AI Studio / Gemini API key; server-only.                                         |
+| `VITE_SUPABASE_URL`                                   | Optional browser override                   | Use the same backend as `SUPABASE_URL`.                                                 |
+| `VITE_SUPABASE_PUBLISHABLE_KEY`                       | Optional browser override                   | Use the matching publishable key.                                                       |
+| `GEMINI_MODEL`                                        | Optional                                    | Defaults to `gemini-2.5-flash`; the server can discover an available model after a 404. |
+| `GAME_MASTER_DAILY_LIMIT`                             | Optional                                    | Daily chat limit; defaults to `80`.                                                     |
+| `LOVABLE_CRON_SECRET`, `LOVABLE_CRON_SECRET_PREVIOUS` | Optional, if cron authentication is enabled | Current and rotation/overlap secrets; server-only.                                      |
+| `LOVABLE_DB_MIGRATION_URL`                            | Optional, only for Drizzle tooling          | Dedicated database connection used by `drizzle.config.ts`; treat it as a secret.        |
+| `DATABASE_URL`                                        | Optional, PostgreSQL integration tests      | Point only to a disposable local PostgreSQL 16 test database, never production.         |
 
-The Supabase URL and publishable key are the only Supabase values intended for browser use. The browser client also accepts their `VITE_` aliases. Set service-role keys, Gemini keys, cron secrets and migration URLs only in the server's environment. Do not commit `.env` or paste secret values into logs or issue reports.
+The Supabase URL and publishable key are the only Supabase values intended for browser use. The browser client also accepts their `VITE_` aliases. Lovable Auth settings, service-role keys, Gemini keys, cron secrets and migration URLs are server-only. Do not commit `.env` or paste secret values into logs or issue reports.
 
 ## Project checks
 

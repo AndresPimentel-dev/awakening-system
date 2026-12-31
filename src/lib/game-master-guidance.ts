@@ -29,9 +29,11 @@ export function buildGameMasterGuidance(
 export function allowMissionDuringRecovery(
   idleDays: number,
   mission: { quest_type: string; difficulty: string; duration_minutes: number },
+  alreadyRecommended = false,
 ): boolean {
   if (idleDays < 3) return true;
   return (
+    !alreadyRecommended &&
     mission.quest_type === "recovery" &&
     (mission.difficulty === "E" || mission.difficulty === "D") &&
     mission.duration_minutes <= 20

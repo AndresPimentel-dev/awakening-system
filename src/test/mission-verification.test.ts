@@ -245,6 +245,7 @@ describe("Gemini verification safeguards", () => {
         expect(prompt).toContain(
           "No inventes XP, actividad, finalizaciones, desbloqueos ni dominio",
         );
+        expect(prompt).toContain("una sola misión de recuperación de hasta 20 minutos");
         expect(requestBody.contents.at(-1)?.parts[0]?.text).toBe("Ayúdame a priorizar");
         return new Response(
           JSON.stringify({
@@ -317,6 +318,13 @@ describe("Gemini verification safeguards", () => {
         difficulty: "C",
         duration_minutes: 25,
       }),
+    ).toBe(false);
+    expect(
+      allowMissionDuringRecovery(
+        5,
+        { quest_type: "recovery", difficulty: "E", duration_minutes: 15 },
+        true,
+      ),
     ).toBe(false);
   });
 
