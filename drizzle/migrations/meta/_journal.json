@@ -43,6 +43,13 @@
       "when": 1798663000000,
       "tag": "0005_gym_training",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798664000000,
+      "tag": "0006_gym_schedule_tempo",
+      "breakpoints": true
     }
   ]
 }

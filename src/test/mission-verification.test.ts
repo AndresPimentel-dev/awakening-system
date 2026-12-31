@@ -84,9 +84,15 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 }));
 
 import {
+  chatWithGameMaster,
   generateMissionProposals,
   submitAndEvaluateMissionEvidence,
 } from "@/lib/game-master.server";
+import {
+  allowMissionDuringRecovery,
+  buildGameMasterGuidance,
+  uniqueNewMemories,
+} from "@/lib/game-master-guidance";
 
 function geminiResponse(passed: boolean, score: number): Response {
   const body = {
@@ -136,6 +142,72 @@ function authenticatedDb() {
   } as unknown as SupabaseClient<Database>;
 }
 
+type FakeQueryResult = {
+  data: unknown;
+  error: { message: string } | null;
+  count?: number;
+};
+
+type FakeQuery = Promise<FakeQueryResult> & {
+  select: (...args: unknown[]) => FakeQuery;
+  eq: (...args: unknown[]) => FakeQuery;
+  gte: (...args: unknown[]) => FakeQuery;
+  order: (...args: unknown[]) => FakeQuery;
+  limit: (...args: unknown[]) => FakeQuery;
+  in: (...args: unknown[]) => FakeQuery;
+  neq: (...args: unknown[]) => FakeQuery;
+  insert: (...args: unknown[]) => FakeQuery;
+};
+
+function authenticatedPlayerDb(userId: string) {
+  const rows: Record<string, unknown[]> = {
+    profiles: [{ id: "profile-1", user_id: userId, display_name: "Player" }],
+    goals: [{ user_id: userId, label: "Nuevo empleo", active: true, achieved_at: null }],
+    player_attributes: [],
+    skills: [
+      {
+        user_id: userId,
+        name: "Escritura",
+        mastery: 80,
+        demonstrated_mastery: 25,
+        domain: "Carrera e Inteligencia",
+      },
+    ],
+    skill_assessments: [],
+    quests: [],
+    quest_completions: [],
+    workouts: [],
+    learning_sessions: [],
+    player_memories: [],
+    ai_recommendations: [],
+    chat_messages: [],
+  };
+  return {
+    from(table: string) {
+      const query = Promise.resolve({
+        data: rows[table] ?? [],
+        error: null,
+        count: 0,
+      }) as FakeQuery;
+      query.select = () => query;
+      query.eq = () => query;
+      query.gte = () => query;
+      query.order = () => query;
+      query.limit = () => query;
+      query.in = () => query;
+      query.neq = () => query;
+      query.insert = () => query;
+      return query;
+    },
+    async rpc(name: string) {
+      if (name === "player_state") {
+        return { data: [{ intensity: { idle_days: 6, active_days_7: 0 } }], error: null };
+      }
+      return { data: null, error: { message: "Unexpected RPC" } };
+    },
+  } as unknown as SupabaseClient<Database>;
+}
+
 beforeEach(() => {
   state.evidence = [];
   state.evaluations = [];
@@ -156,6 +228,111 @@ afterEach(() => {
 });
 
 describe("Gemini verification safeguards", () => {
+  it("sends the signed-in player's persisted context to Gemini from the server", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const requestBody = JSON.parse(String(init?.body)) as {
+          systemInstruction: { parts: { text: string }[] };
+          contents: { parts: { text: string }[] }[];
+        };
+        expect(String(input)).toContain("generativelanguage.googleapis.com/v1beta/models/");
+        expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("test-key");
+        const prompt = requestBody.systemInstruction.parts[0]?.text ?? "";
+        expect(prompt).toContain("Nuevo empleo");
+        expect(prompt).toContain("Escritura");
+        expect(prompt).toContain('"days_without_activity":6');
+        expect(prompt).toContain(
+          "No inventes XP, actividad, finalizaciones, desbloqueos ni dominio",
+        );
+        expect(requestBody.contents.at(-1)?.parts[0]?.text).toBe("Ayúdame a priorizar");
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        reply: "Retoma con una acción breve.",
+                        memories: [],
+                        recommendations: [],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const result = await chatWithGameMaster(
+      authenticatedPlayerDb("user-1"),
+      "user-1",
+      "Ayúdame a priorizar",
+    );
+
+    expect(result).toMatchObject({ ok: true, reply: "Retoma con una acción breve." });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("derives recovery and goal transitions only from persisted records", () => {
+    expect(
+      buildGameMasterGuidance(
+        [
+          { label: "Certificación", achieved_at: "2026-12-20T00:00:00Z", active: false },
+          { label: "Nuevo empleo", achieved_at: null, active: true },
+        ],
+        8,
+      ),
+    ).toEqual({
+      days_without_activity: 8,
+      recovery_mode: true,
+      active_goals: ["Nuevo empleo"],
+      completed_goals: [{ label: "Certificación", achieved_on: "2026-12-20" }],
+    });
+  });
+
+  it("requires short, low-difficulty recovery missions after inactivity", () => {
+    expect(
+      allowMissionDuringRecovery(5, {
+        quest_type: "recovery",
+        difficulty: "E",
+        duration_minutes: 15,
+      }),
+    ).toBe(true);
+    expect(
+      allowMissionDuringRecovery(5, {
+        quest_type: "daily",
+        difficulty: "E",
+        duration_minutes: 10,
+      }),
+    ).toBe(false);
+    expect(
+      allowMissionDuringRecovery(5, {
+        quest_type: "recovery",
+        difficulty: "C",
+        duration_minutes: 25,
+      }),
+    ).toBe(false);
+  });
+
+  it("deduplicates durable memories, including duplicates in one model response", () => {
+    expect(
+      uniqueNewMemories(
+        ["prefiere estudiar por la mañana"],
+        [
+          { content: "Prefiere estudiar por la mañana", kind: "preferencia" },
+          { content: "Quiere mejorar inglés", kind: "objetivo" },
+          { content: "Quiere mejorar inglés", kind: "objetivo" },
+        ],
+      ),
+    ).toEqual([{ content: "Quiere mejorar inglés", kind: "objetivo" }]);
+  });
+
   it("uses the persistent PostgreSQL quota and stops before calling Gemini when denied", async () => {
     const rpc = vi.fn(async () => ({ data: { allowed: false }, error: null }));
     const db = { rpc } as unknown as SupabaseClient<Database>;

@@ -186,6 +186,7 @@ export interface WorkoutRoutine {
   user_id: string;
   name: string;
   description: string | null;
+  scheduled_weekdays: number[];
   created_at: string;
   updated_at: string;
 }
@@ -200,6 +201,9 @@ export interface WorkoutRoutineExercise {
   reps_min: number;
   reps_max: number;
   rest_seconds: number;
+  tempo_eccentric_seconds: number;
+  tempo_pause_seconds: number;
+  tempo_concentric_seconds: number;
   target_weight: number | null;
   notes: string | null;
   is_warmup: boolean;

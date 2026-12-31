@@ -2,6 +2,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import z from "zod";
 import type { Database, Json } from "@/integrations/supabase/types";
+import {
+  allowMissionDuringRecovery,
+  buildGameMasterGuidance,
+  uniqueNewMemories,
+} from "./game-master-guidance";
 
 type Db = SupabaseClient<Database>;
 type Row = Record<string, unknown>;
@@ -457,6 +462,22 @@ async function loadPlayer(db: Db) {
     entrenamientos_recientes: slim(workouts),
     sesiones_de_aprendizaje_recientes: slim(learning),
     memoria_del_jugador: slim(memories),
+    adaptacion: buildGameMasterGuidance(
+      goals.flatMap((goal) =>
+        typeof goal["label"] === "string"
+          ? [
+              {
+                label: goal["label"],
+                achieved_at: typeof goal["achieved_at"] === "string" ? goal["achieved_at"] : null,
+                active: goal["active"] === true,
+              },
+            ]
+          : [],
+      ),
+      typeof (state[0]?.["intensity"] as Row | undefined)?.["idle_days"] === "number"
+        ? ((state[0]?.["intensity"] as Row)["idle_days"] as number)
+        : 0,
+    ),
     recomendaciones_pendientes: slim(pending).map((r) => ({
       tipo: r["rec_type"],
       payload: r["payload"],
@@ -471,7 +492,9 @@ const RULES = `Eres el Game Master de AWAKENING SYSTEM, un RPG de evolución per
 Reglas:
 - Basa todo en los DATOS DEL JUGADOR de abajo. Nada de consejos genéricos de productividad.
 - Distingue hechos (lo que consta en los datos) de estimaciones (tu lectura). Nunca afirmes haber verificado algo que no puedes observar.
-- Si un objetivo aparece conseguido (achieved_at) o el jugador dice que lo logró, mueve el consejo a la etapa siguiente (por ejemplo, tras una certificación: CV, postulaciones, entrevistas).
+- No inventes XP, actividad, finalizaciones, desbloqueos ni dominio. La autoevaluación no es dominio demostrado; solo cita lo que figure en registros.
+- Si un objetivo tiene achieved_at, reconócelo como cumplido y orienta el siguiente paso sin modificar ni crear objetivos guardados. Si el jugador solo afirma haberlo logrado, pregunta o indícale cómo registrarlo; no lo presentes como dato verificado.
+- Con recovery_mode activo, prioriza una única acción de regreso amable, de 20 minutos o menos y dificultad E o D; no propongas carga intensa.
 - Detecta debilidades, estancamiento (habilidades sin práctica, misiones ignoradas, inactividad), oportunidades y habilidades inesperadas.
 - Las misiones deben ser medibles, variadas, ajustadas a las horas disponibles y distintas de las activas o pendientes.
 - Completar una misión no equivale a dominar una habilidad.
@@ -600,6 +623,9 @@ function similarSkillName(left: unknown, right: unknown): boolean {
 }
 
 function validRecommendations(items: unknown[], player: Player): Recommendation[] {
+  const idleDays = Number(
+    (player.context["adaptacion"] as Row | undefined)?.["days_without_activity"] ?? 0,
+  );
   const domains = new Set(player.skills.map((s) => lower(s["domain"])).filter(Boolean));
   const pendingSkillPayloads = player.pending
     .filter((r) => r["rec_type"] === "skill")
@@ -679,6 +705,7 @@ function validRecommendations(items: unknown[], player: Player): Recommendation[
       if (rec.payload.proposal_type === "new_branch")
         existingSkillNames.push(...rec.payload.skills.map((skill) => skill.name));
     }
+    if (rec.rec_type === "mission" && !allowMissionDuringRecovery(idleDays, rec.payload)) continue;
     if (rec.rec_type !== "warning") {
       const name = lower(rec.payload.name);
       if (taken.has(name)) continue;
@@ -799,13 +826,13 @@ export async function chatWithGameMaster(
       .insert({ role: "assistant", parts: [{ type: "text", text: result.reply }] });
     if (replyError) throw new Error(replyError.message);
 
-    const known = new Set(
-      (player.context.memoria_del_jugador as Row[]).map((m) => lower(m["content"])),
+    const known = (player.context.memoria_del_jugador as Row[]).map((memory) =>
+      lower(memory["content"]),
     );
-    const memories = (result.memories ?? [])
+    const candidates = (result.memories ?? [])
       .map((m) => memorySchema.safeParse(m))
-      .flatMap((m) => (m.success && !known.has(lower(m.data.content)) ? [m.data] : []))
-      .slice(0, 5);
+      .flatMap((m) => (m.success ? [m.data] : []));
+    const memories = uniqueNewMemories(known, candidates);
     let savedMemories = 0;
     if (memories.length > 0) {
       const { error } = await db

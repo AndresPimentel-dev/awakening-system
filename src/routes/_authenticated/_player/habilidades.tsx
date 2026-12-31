@@ -179,7 +179,6 @@ function SkillsPage() {
             progressions={progressions}
             visibleIds={visibleIds}
             onSelect={(skillId) => void navigate({ search: { id: skillId } })}
-            onMoved={refresh}
           />
         </Panel>
       </div>

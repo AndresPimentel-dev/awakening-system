@@ -401,7 +401,7 @@ export async function createWorkoutRoutine(name: string, description: string): P
 
 export async function updateWorkoutRoutine(
   id: string,
-  patch: { name?: string; description?: string | null },
+  patch: { name?: string; description?: string | null; scheduled_weekdays?: number[] },
 ): Promise<void> {
   const { error } = await supabase.from("workout_routines").update(patch).eq("id", id);
   if (error) throw error;
@@ -433,6 +433,9 @@ export async function updateWorkoutRoutineExercise(
       | "reps_min"
       | "reps_max"
       | "rest_seconds"
+      | "tempo_eccentric_seconds"
+      | "tempo_pause_seconds"
+      | "tempo_concentric_seconds"
       | "target_weight"
       | "notes"
       | "is_warmup"

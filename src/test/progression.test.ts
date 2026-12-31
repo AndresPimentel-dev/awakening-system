@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { levelFromXp, questReward, rankFromXp } from "@/lib/progression";
 import { calculateSkillProgression } from "@/lib/skill-progression";
+import { layoutSkillTree } from "@/lib/skill-tree-layout";
 import type { PlayerAttributes, Skill, SkillPrereq } from "@/lib/types";
 
 function skill(id: string, domain: string, mastery = 0, overrides: Partial<Skill> = {}): Skill {
@@ -58,6 +59,31 @@ const baseAttributes: PlayerAttributes = {
 };
 
 describe("player progression", () => {
+  it("lays out roots on a central trunk and descendants in stable domain branches", () => {
+    const root = skill("Root", "Carrera e Inteligencia", 0, { specialization: "Core" });
+    const career = skill("Career branch", "Carrera e Inteligencia", 0, {
+      specialization: "Software",
+      position_x: 900,
+      position_y: -300,
+    });
+    const physical = skill("Physical branch", "Evolucion Fisica", 0, {
+      specialization: "Strength",
+    });
+    const prerequisites: SkillPrereq[] = [
+      { id: "career-edge", skill_id: career.id, prerequisite_id: root.id },
+      { id: "physical-edge", skill_id: physical.id, prerequisite_id: root.id },
+    ];
+
+    const positions = layoutSkillTree([root, career, physical], prerequisites);
+    const repeated = layoutSkillTree([root, career, physical], prerequisites);
+
+    expect(positions.get(root.id)?.x).toBe(0);
+    expect(positions.get(career.id)?.y).toBe(400);
+    expect(positions.get(physical.id)?.y).toBe(400);
+    expect(positions.get(career.id)?.x).not.toBe(positions.get(physical.id)?.x);
+    expect(repeated).toEqual(positions);
+  });
+
   it("keeps the levels and ranks defined in the Bolt project", () => {
     expect(levelFromXp(0)).toBe(1);
     expect(levelFromXp(99)).toBe(1);

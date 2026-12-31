@@ -15,13 +15,18 @@ VALUES (
   'Gym sync test exercise',
   'test'
 );
-INSERT INTO public.workout_routines (id, name)
-VALUES ('30000000-0000-4000-8000-000000000008', 'Gym sync test routine');
-INSERT INTO public.workout_routine_exercises
-  (routine_id, exercise_id, position, target_sets, reps_min, reps_max, rest_seconds)
+INSERT INTO public.workout_routines (id, name, scheduled_weekdays)
 VALUES (
   '30000000-0000-4000-8000-000000000008',
-  '20000000-0000-4000-8000-000000000008', 0, 3, 8, 12, 90
+  'Gym sync test routine',
+  ARRAY[1, 3, 5]::smallint[]
+);
+INSERT INTO public.workout_routine_exercises
+  (routine_id, exercise_id, position, target_sets, reps_min, reps_max, rest_seconds,
+   tempo_eccentric_seconds, tempo_pause_seconds, tempo_concentric_seconds)
+VALUES (
+  '30000000-0000-4000-8000-000000000008',
+  '20000000-0000-4000-8000-000000000008', 0, 3, 8, 12, 90, 4, 0, 2
 );
 INSERT INTO public.body_measurements (weight_kg, waist_cm)
 VALUES (75, 82);
@@ -32,7 +37,26 @@ DECLARE
   v_session jsonb;
   v_workout uuid;
   v_count int;
+  v_weekdays smallint[];
+  v_tempo int[];
 BEGIN
+  SELECT scheduled_weekdays INTO v_weekdays FROM public.workout_routines
+    WHERE id = '30000000-0000-4000-8000-000000000008';
+  SELECT ARRAY[tempo_eccentric_seconds, tempo_pause_seconds, tempo_concentric_seconds]
+    INTO v_tempo FROM public.workout_routine_exercises
+    WHERE routine_id = '30000000-0000-4000-8000-000000000008';
+  IF v_weekdays <> ARRAY[1, 3, 5]::smallint[] OR v_tempo <> ARRAY[4, 0, 2] THEN
+    RAISE EXCEPTION 'Weekly schedule or phase timings were not persisted';
+  END IF;
+
+  BEGIN
+    UPDATE public.workout_routines SET scheduled_weekdays = ARRAY[7]::smallint[]
+      WHERE id = '30000000-0000-4000-8000-000000000008';
+    RAISE EXCEPTION 'Invalid weekday was accepted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
   v_result := public.start_workout_session(
     '30000000-0000-4000-8000-000000000001',
     '40000000-0000-4000-8000-000000000001',
@@ -71,7 +95,7 @@ BEGIN
     1,
     40,
     10,
-    '2-1-2',
+    '3-0-4',
     90,
     false
   );
@@ -88,7 +112,7 @@ BEGIN
     1,
     40,
     10,
-    '2-1-2',
+    '3-0-4',
     90,
     false
   );
@@ -105,7 +129,7 @@ BEGIN
     1,
     40,
     10,
-    '2-1-2',
+    '3-0-4',
     90,
     false
   );
@@ -206,7 +230,7 @@ BEGIN
     WHERE user_id = auth.uid() AND id = v_workout;
   IF v_count <> 1 THEN RAISE EXCEPTION 'Workout was not persisted exactly once'; END IF;
   SELECT count(*) INTO v_count FROM public.workout_sets
-    WHERE workout_id = v_workout AND tempo = '2-1-2' AND rest_seconds = 90;
+    WHERE workout_id = v_workout AND tempo = '3-0-4' AND rest_seconds = 90;
   IF v_count <> 1 THEN RAISE EXCEPTION 'Set details were not copied to the workout'; END IF;
   SELECT count(*) INTO v_count FROM public.xp_transactions
     WHERE user_id = auth.uid() AND source = 'entrenamiento';

@@ -14,9 +14,8 @@ import {
 import { Check, CircleDot, LockKeyhole, Sparkles } from "lucide-react";
 import type { Skill, SkillPrereq } from "@/lib/types";
 import { DOMAIN_META } from "@/lib/constants";
-import { updateSkill } from "@/lib/queries";
 import type { SkillProgression, SkillNodeStatus } from "@/lib/skill-progression";
-import { ErrorText } from "./ui";
+import { layoutSkillTree } from "@/lib/skill-tree-layout";
 
 type SkillNodeType = Node<
   {
@@ -97,14 +96,16 @@ function SkillNode({ data }: NodeProps<SkillNodeType>) {
 
 function toNodes(
   skills: Skill[],
+  prereqs: SkillPrereq[],
   progressions: Map<string, SkillProgression>,
   visibleIds: Set<string>,
   recentUnlockIds: Set<string>,
 ): SkillNodeType[] {
+  const positions = layoutSkillTree(skills, prereqs);
   return skills.map((s) => ({
     id: s.id,
     type: "skill",
-    position: { x: s.position_x, y: s.position_y },
+    position: positions.get(s.id) ?? { x: 0, y: 0 },
     ariaLabel: `${s.name}, ${STATUS_META[progressions.get(s.id)?.status ?? "blocked"].label}, dominio demostrado ${s.demonstrated_mastery}%, autoevaluación ${s.mastery}%`,
     hidden: !visibleIds.has(s.id),
     data: {
@@ -128,21 +129,18 @@ export function SkillTree({
   progressions,
   visibleIds,
   onSelect,
-  onMoved,
 }: {
   skills: Skill[];
   prereqs: SkillPrereq[];
   progressions: Map<string, SkillProgression>;
   visibleIds: Set<string>;
   onSelect: (id: string) => void;
-  onMoved: () => Promise<void>;
 }) {
   const [recentUnlockIds, setRecentUnlockIds] = useState<Set<string>>(() => new Set());
   const previousStatuses = useRef(new Map<string, SkillNodeStatus>());
   const [nodes, setNodes, onNodesChange] = useNodesState<SkillNodeType>(
-    toNodes(skills, progressions, visibleIds, recentUnlockIds),
+    toNodes(skills, prereqs, progressions, visibleIds, recentUnlockIds),
   );
-  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const justUnlocked = skills
@@ -162,26 +160,11 @@ export function SkillTree({
   }, [skills, progressions]);
 
   useEffect(() => {
-    setNodes(toNodes(skills, progressions, visibleIds, recentUnlockIds));
-  }, [skills, progressions, visibleIds, recentUnlockIds, setNodes]);
-
-  const savePosition = async (node: SkillNodeType) => {
-    try {
-      setFailed(false);
-      await updateSkill(node.id, { position_x: node.position.x, position_y: node.position.y });
-      await onMoved();
-    } catch {
-      setFailed(true);
-    }
-  };
+    setNodes(toNodes(skills, prereqs, progressions, visibleIds, recentUnlockIds));
+  }, [skills, prereqs, progressions, visibleIds, recentUnlockIds, setNodes]);
 
   return (
     <div className="relative h-full">
-      {failed && (
-        <div className="absolute left-4 top-2 z-10">
-          <ErrorText>No se pudo guardar la posición.</ErrorText>
-        </div>
-      )}
       <ReactFlow
         nodes={nodes}
         edges={prereqs.map((p) => ({
@@ -207,7 +190,6 @@ export function SkillTree({
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={(_event, node) => onSelect(node.id)}
-        onNodeDragStop={(_event, node) => void savePosition(node)}
         onKeyDown={(event) => {
           const id = (event.target as HTMLElement)
             .closest(".react-flow__node")
@@ -215,6 +197,7 @@ export function SkillTree({
           if (id && event.key === "Enter") onSelect(id);
         }}
         nodesConnectable={false}
+        nodesDraggable={false}
         deleteKeyCode={null}
         minZoom={0.2}
         maxZoom={1.6}

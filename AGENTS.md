@@ -43,6 +43,13 @@ training, learning sessions, player statistics and a Gemini Game Master.
 - Existing skill practice records assessments and practice XP through the
 	log_skill_assessment database function.
 
+## Gym scheduling and tempo
+
+- Migration 0006 adds routine weekdays and per-exercise eccentric, pause and
+	concentric durations to the existing owner-scoped gym tables.
+- Recorded session sets persist their tempo string through the existing
+	idempotent workout operation; the live tempo clock is independent from rest.
+
 ## Environment variables
 
 - SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY: application backend and browser

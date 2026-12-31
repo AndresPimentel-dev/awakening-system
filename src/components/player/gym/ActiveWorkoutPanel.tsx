@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Clock3, Dumbbell, Pause, Play, SkipForward } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Clock3,
+  Dumbbell,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+} from "lucide-react";
 import type { Exercise, WorkoutRestState } from "@/lib/types";
 import type { WorkoutOperation } from "@/lib/workout-sync";
 import {
@@ -14,6 +23,54 @@ import {
 import type { WorkoutRoutinePlan } from "@/lib/workout-queries";
 import { useProgressReport } from "@/components/player/ProgressFeedback";
 import { ErrorText, Field, Panel } from "@/components/player/ui";
+import {
+  advanceTempoClock,
+  formatTempo,
+  startTempoClock,
+  type TempoClock,
+  type TempoDurations,
+  type TempoPhase,
+} from "@/lib/workout-tempo";
+
+const TEMPO_PHASE_LABEL: Record<TempoPhase, string> = {
+  eccentric: "Excéntrica",
+  pause: "Pausa",
+  concentric: "Concéntrica",
+};
+
+function NumberField({
+  label,
+  value,
+  min,
+  max,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  min: number;
+  max: number;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input
+          id={id}
+          className="input-system w-24"
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
 
 function operationId(): string {
   return crypto.randomUUID();
@@ -44,6 +101,10 @@ export function ActiveWorkoutPanel({
   const [weight, setWeight] = useState("");
   const [reps, setReps] = useState("");
   const [restSeconds, setRestSeconds] = useState("90");
+  const [tempoEccentric, setTempoEccentric] = useState("3");
+  const [tempoPause, setTempoPause] = useState("1");
+  const [tempoConcentric, setTempoConcentric] = useState("2");
+  const [tempoClock, setTempoClock] = useState<TempoClock | null>(null);
   const [, setTimerTick] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -82,6 +143,14 @@ export function ActiveWorkoutPanel({
   const programmedExercise = activeRoutine?.exercises.find(
     (item) => item.exercise_id === selectedExercise?.id,
   );
+  const tempoDurations: TempoDurations = {
+    eccentric: programmedExercise?.tempo_eccentric_seconds ?? Number(tempoEccentric),
+    pause: programmedExercise?.tempo_pause_seconds ?? Number(tempoPause),
+    concentric: programmedExercise?.tempo_concentric_seconds ?? Number(tempoConcentric),
+  };
+  const eccentricSeconds = tempoDurations.eccentric;
+  const pauseSeconds = tempoDurations.pause;
+  const concentricSeconds = tempoDurations.concentric;
 
   useEffect(() => {
     if (!exerciseId && exercises[0]) setExerciseId(exercises[0].id);
@@ -95,10 +164,21 @@ export function ActiveWorkoutPanel({
   }, [exerciseId, routines, session?.routine_id]);
 
   useEffect(() => {
-    if (session?.rest_state !== "running") return;
-    const timer = window.setInterval(() => setTimerTick((tick) => tick + 1), 1000);
+    if (session?.rest_state !== "running" && !tempoClock?.running) return;
+    const timer = window.setInterval(() => {
+      setTimerTick((tick) => tick + 1);
+      setTempoClock((clock) =>
+        clock?.running
+          ? advanceTempoClock(clock, {
+              eccentric: eccentricSeconds,
+              pause: pauseSeconds,
+              concentric: concentricSeconds,
+            })
+          : clock,
+      );
+    }, 1000);
     return () => window.clearInterval(timer);
-  }, [session?.rest_state]);
+  }, [session?.rest_state, tempoClock?.running, eccentricSeconds, pauseSeconds, concentricSeconds]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -213,7 +293,7 @@ export function ActiveWorkoutPanel({
       setIndex: sets.length + 1,
       weight: numericWeight,
       reps: numericReps,
-      tempo: null,
+      tempo: formatTempo(tempoDurations),
       restSeconds:
         programmedExercise?.rest_seconds ??
         (Number.isInteger(Number(restSeconds)) ? Number(restSeconds) : null),
@@ -477,6 +557,78 @@ export function ActiveWorkoutPanel({
             />
           )}
         </Field>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200/20 bg-amber-200/5 p-3">
+        <div className="min-w-32">
+          <p className="hud-label">Temporizador de tempo</p>
+          <p className="font-display text-sm font-semibold text-amber-100">
+            {tempoClock
+              ? `${TEMPO_PHASE_LABEL[tempoClock.phase]} · ${tempoClock.remainingSeconds} s`
+              : "Listo"}
+          </p>
+        </div>
+        <div className="flex items-end gap-2">
+          <NumberField
+            label="Excéntrica s"
+            value={String(tempoDurations.eccentric)}
+            min={0}
+            max={60}
+            disabled={!!programmedExercise}
+            onChange={setTempoEccentric}
+          />
+          <NumberField
+            label="Pausa s"
+            value={String(tempoDurations.pause)}
+            min={0}
+            max={60}
+            disabled={!!programmedExercise}
+            onChange={setTempoPause}
+          />
+          <NumberField
+            label="Concéntrica s"
+            value={String(tempoDurations.concentric)}
+            min={0}
+            max={60}
+            disabled={!!programmedExercise}
+            onChange={setTempoConcentric}
+          />
+        </div>
+        <div className="flex gap-2">
+          {!tempoClock && (
+            <button
+              className="btn-system px-3 py-2"
+              onClick={() => setTempoClock(startTempoClock(tempoDurations))}
+            >
+              <Play size={15} /> Iniciar tempo
+            </button>
+          )}
+          {tempoClock?.running && (
+            <button
+              className="btn-system px-3 py-2"
+              onClick={() => setTempoClock((clock) => clock && { ...clock, running: false })}
+            >
+              <Pause size={15} /> Pausar tempo
+            </button>
+          )}
+          {tempoClock && !tempoClock.running && (
+            <button
+              className="btn-system px-3 py-2"
+              onClick={() => setTempoClock((clock) => clock && { ...clock, running: true })}
+            >
+              <Play size={15} /> Reanudar tempo
+            </button>
+          )}
+          {tempoClock && (
+            <button
+              className="btn-system p-2"
+              aria-label="Reiniciar temporizador de tempo"
+              onClick={() => setTempoClock(null)}
+            >
+              <RotateCcw size={15} />
+            </button>
+          )}
+        </div>
       </div>
 
       <form className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] items-end" onSubmit={recordSet}>

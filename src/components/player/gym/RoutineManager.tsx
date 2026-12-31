@@ -13,6 +13,16 @@ import {
 } from "@/lib/workout-queries";
 import { ErrorText, Field, Panel } from "@/components/player/ui";
 
+const WEEKDAYS = [
+  { value: 0, label: "Domingo", short: "D" },
+  { value: 1, label: "Lunes", short: "L" },
+  { value: 2, label: "Martes", short: "M" },
+  { value: 3, label: "Miércoles", short: "X" },
+  { value: 4, label: "Jueves", short: "J" },
+  { value: 5, label: "Viernes", short: "V" },
+  { value: 6, label: "Sábado", short: "S" },
+];
+
 export function RoutineManager({
   routines,
   exercises,
@@ -37,7 +47,7 @@ export function RoutineManager({
       <div>
         <h2 className="font-display text-lg font-semibold text-slate-100">Rutinas</h2>
         <p className="text-sm text-slate-400">
-          Define series, repeticiones, carga objetivo y descanso para cada ejercicio.
+          Programa días de entrenamiento, series, descanso y tempo por ejercicio.
         </p>
       </div>
       <Panel className="p-4">
@@ -80,6 +90,24 @@ export function RoutineManager({
       {routines.map((routine) => (
         <RoutineCard key={routine.id} routine={routine} exercises={exercises} />
       ))}
+      <div
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7"
+        aria-label="Horario semanal de rutinas"
+      >
+        {WEEKDAYS.map((day) => {
+          const scheduled = routines.filter((routine) =>
+            routine.scheduled_weekdays.includes(day.value),
+          );
+          return (
+            <div key={day.value} className="min-h-20 rounded-md border border-white/10 p-2">
+              <p className="hud-label">{day.label}</p>
+              <p className="mt-1 text-xs text-slate-300">
+                {scheduled.map((routine) => routine.name).join(", ") || "Sin rutina"}
+              </p>
+            </div>
+          );
+        })}
+      </div>
       {routines.length === 0 && (
         <p className="text-sm text-slate-400">
           Aún no has creado rutinas. Puedes iniciar una sesión libre.
@@ -99,11 +127,15 @@ function RoutineCard({
   const queryClient = useQueryClient();
   const [name, setName] = useState(routine.name);
   const [description, setDescription] = useState(routine.description ?? "");
+  const [scheduledWeekdays, setScheduledWeekdays] = useState<number[]>(routine.scheduled_weekdays);
   const [exerciseId, setExerciseId] = useState(exercises[0]?.id ?? "");
   const [targetSets, setTargetSets] = useState("3");
   const [repsMin, setRepsMin] = useState("8");
   const [repsMax, setRepsMax] = useState("12");
   const [restSeconds, setRestSeconds] = useState("90");
+  const [tempoEccentric, setTempoEccentric] = useState("3");
+  const [tempoPause, setTempoPause] = useState("1");
+  const [tempoConcentric, setTempoConcentric] = useState("2");
   const [targetWeight, setTargetWeight] = useState("");
   const [exerciseNotes, setExerciseNotes] = useState("");
 
@@ -113,6 +145,7 @@ function RoutineCard({
       updateWorkoutRoutine(routine.id, {
         name: name.trim(),
         description: description.trim() || null,
+        scheduled_weekdays: scheduledWeekdays,
       }),
     onSuccess: refresh,
   });
@@ -131,6 +164,9 @@ function RoutineCard({
         reps_min: Number(repsMin),
         reps_max: Number(repsMax),
         rest_seconds: Number(restSeconds),
+        tempo_eccentric_seconds: Number(tempoEccentric),
+        tempo_pause_seconds: Number(tempoPause),
+        tempo_concentric_seconds: Number(tempoConcentric),
         target_weight: targetWeight === "" ? null : Number(targetWeight),
         notes: exerciseNotes.trim() || null,
         is_warmup: false,
@@ -185,6 +221,36 @@ function RoutineCard({
           <Trash2 size={15} /> Eliminar
         </button>
       </div>
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-medium text-slate-400">Días programados</legend>
+        <div className="flex flex-wrap gap-2">
+          {WEEKDAYS.map((day) => (
+            <label
+              key={day.value}
+              className="flex cursor-pointer items-center gap-2 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-slate-300"
+            >
+              <input
+                type="checkbox"
+                aria-label={day.label}
+                checked={scheduledWeekdays.includes(day.value)}
+                onChange={() =>
+                  setScheduledWeekdays((days) =>
+                    days.includes(day.value)
+                      ? days.filter((value) => value !== day.value)
+                      : [...days, day.value].sort((a, b) => a - b),
+                  )
+                }
+              />
+              {day.label}
+            </label>
+          ))}
+          <span className="self-center text-xs text-slate-500">
+            {scheduledWeekdays.length === 0
+              ? "Sin horario semanal"
+              : "Se muestra en el calendario semanal"}
+          </span>
+        </div>
+      </fieldset>
       {(update.isError || remove.isError || addExercise.isError) && (
         <ErrorText>
           No se pudo guardar el cambio de la rutina. Revisa si sus ejercicios siguen disponibles.
@@ -273,6 +339,27 @@ function RoutineCard({
             />
           )}
         </Field>
+        <NumberField
+          label="Excéntrica (s)"
+          value={tempoEccentric}
+          min={0}
+          max={60}
+          onChange={setTempoEccentric}
+        />
+        <NumberField
+          label="Pausa (s)"
+          value={tempoPause}
+          min={0}
+          max={60}
+          onChange={setTempoPause}
+        />
+        <NumberField
+          label="Concéntrica (s)"
+          value={tempoConcentric}
+          min={0}
+          max={60}
+          onChange={setTempoConcentric}
+        />
         <Field label="Carga objetivo (kg, opcional)">
           {(id) => (
             <input
@@ -323,6 +410,9 @@ function RoutineExerciseRow({
   const [repsMin, setRepsMin] = useState(String(item.reps_min));
   const [repsMax, setRepsMax] = useState(String(item.reps_max));
   const [restSeconds, setRestSeconds] = useState(String(item.rest_seconds));
+  const [tempoEccentric, setTempoEccentric] = useState(String(item.tempo_eccentric_seconds));
+  const [tempoPause, setTempoPause] = useState(String(item.tempo_pause_seconds));
+  const [tempoConcentric, setTempoConcentric] = useState(String(item.tempo_concentric_seconds));
   const [targetWeight, setTargetWeight] = useState(item.target_weight?.toString() ?? "");
   const [notes, setNotes] = useState(item.notes ?? "");
   const update = useMutation({
@@ -333,6 +423,9 @@ function RoutineExerciseRow({
         reps_min: Number(repsMin),
         reps_max: Number(repsMax),
         rest_seconds: Number(restSeconds),
+        tempo_eccentric_seconds: Number(tempoEccentric),
+        tempo_pause_seconds: Number(tempoPause),
+        tempo_concentric_seconds: Number(tempoConcentric),
         target_weight: targetWeight === "" ? null : Number(targetWeight),
         notes: notes.trim() || null,
       }),
@@ -374,6 +467,21 @@ function RoutineExerciseRow({
         min={0}
         max={3600}
         onChange={setRestSeconds}
+      />
+      <NumberField
+        label="Excéntrica s"
+        value={tempoEccentric}
+        min={0}
+        max={60}
+        onChange={setTempoEccentric}
+      />
+      <NumberField label="Pausa s" value={tempoPause} min={0} max={60} onChange={setTempoPause} />
+      <NumberField
+        label="Concéntrica s"
+        value={tempoConcentric}
+        min={0}
+        max={60}
+        onChange={setTempoConcentric}
       />
       <div className="flex gap-2">
         <button

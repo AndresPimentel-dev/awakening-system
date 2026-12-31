@@ -1139,6 +1139,7 @@ export type Database = {
           description: string | null;
           id: string;
           name: string;
+          scheduled_weekdays: number[];
           updated_at: string;
           user_id: string;
         };
@@ -1148,6 +1149,7 @@ export type Database = {
           description?: string | null;
           id?: string;
           name: string;
+          scheduled_weekdays?: number[];
           updated_at?: string;
           user_id?: string;
         };
@@ -1156,6 +1158,7 @@ export type Database = {
           description?: string | null;
           id?: string;
           name?: string;
+          scheduled_weekdays?: number[];
           updated_at?: string;
           user_id?: string;
         };
@@ -1183,6 +1186,9 @@ export type Database = {
           routine_id: string;
           target_sets: number;
           target_weight: number | null;
+          tempo_concentric_seconds: number;
+          tempo_eccentric_seconds: number;
+          tempo_pause_seconds: number;
           user_id: string;
         };
         ComputedFields: never;
@@ -1199,6 +1205,9 @@ export type Database = {
           routine_id: string;
           target_sets?: number;
           target_weight?: number | null;
+          tempo_concentric_seconds?: number;
+          tempo_eccentric_seconds?: number;
+          tempo_pause_seconds?: number;
           user_id?: string;
         };
         Update: {
@@ -1214,6 +1223,9 @@ export type Database = {
           routine_id?: string;
           target_sets?: number;
           target_weight?: number | null;
+          tempo_concentric_seconds?: number;
+          tempo_eccentric_seconds?: number;
+          tempo_pause_seconds?: number;
           user_id?: string;
         };
         Relationships: [

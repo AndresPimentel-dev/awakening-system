@@ -11,6 +11,7 @@ import {
   type WorkoutSyncApi,
 } from "@/lib/workout-sync";
 import type { WorkoutSession } from "@/lib/types";
+import { advanceTempoClock, formatTempo, startTempoClock } from "@/lib/workout-tempo";
 
 class MemoryStorage implements WorkoutOutboxStorage {
   constructor(private readonly entries = new Map<string, string>()) {}
@@ -336,5 +337,29 @@ describe("workout offline synchronization", () => {
     expect(finish.mock.calls[1]?.[0].operationId).toBe(operation.operationId);
     expect(rewards).toBe(1);
     expect(getPendingWorkoutOperations("user-1", storage)).toEqual([]);
+  });
+});
+
+describe("workout tempo clock", () => {
+  const durations = { eccentric: 3, pause: 0, concentric: 2 };
+
+  it("advances independently configured phases and skips a zero-length pause", () => {
+    const started = startTempoClock(durations);
+    expect(started).toEqual({ phase: "eccentric", remainingSeconds: 3, running: true });
+    expect(started && advanceTempoClock(started, durations)).toEqual({
+      phase: "eccentric",
+      remainingSeconds: 2,
+      running: true,
+    });
+    const eccentricLastSecond = { ...started!, remainingSeconds: 1 };
+    expect(advanceTempoClock(eccentricLastSecond, durations)).toEqual({
+      phase: "concentric",
+      remainingSeconds: 2,
+      running: true,
+    });
+  });
+
+  it("serializes the exact timing recorded with a set", () => {
+    expect(formatTempo(durations)).toBe("3-0-2");
   });
 });
